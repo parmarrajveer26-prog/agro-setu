@@ -1,0 +1,17 @@
+{
+  "name": "Agro Setu — Direct Farm-to-Consumer Marketplace",
+  "short_name": "Agro Setu",
+  "description": "Buy fresh harvests directly from verified nearby farms in English, Gujarati, and Hindi.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
