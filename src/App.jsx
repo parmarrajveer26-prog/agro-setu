@@ -10,6 +10,7 @@ import {
 import { AppProvider, useApp } from './context/AppContext'
 import Navbar from './components/Navbar'
 import AuthModal from './components/AuthModal'
+import OnboardingModal from './components/OnboardingModal'
 import CartDrawer from './components/CartDrawer'
 import CropCard from './components/CropCard'
 import MarketPage from './pages/MarketPage'
@@ -577,6 +578,7 @@ function AppShell() {
 
       <Navbar />
       <AuthModal />
+      <OnboardingModal />
       <CartDrawer />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
