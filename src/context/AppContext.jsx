@@ -18,6 +18,7 @@ export function AppProvider({ children }) {
 
   // Marketplace Live Data
   const [crops, setCrops] = useState([])
+  const [farms, setFarms] = useState([])
   const [orders, setOrders] = useState([])
   const [reviews, setReviews] = useState([])
   const [qualityLogs, setQualityLogs] = useState([])
@@ -25,7 +26,7 @@ export function AppProvider({ children }) {
 
   // Near-Farm User Location
   const [userLoc, setUserLoc] = useState({
-    label: 'Chuda (Surendranagar)',
+    label: 'Chuda, Surendranagar',
     lat: 22.4828,
     lon: 71.6852,
   })
@@ -60,7 +61,7 @@ export function AppProvider({ children }) {
   const loadProfile = async (user) => {
     if (!user) {
       setProfile(null)
-      return
+      return null
     }
     const { data } = await supabase
       .from('profiles')
@@ -70,51 +71,63 @@ export function AppProvider({ children }) {
 
     if (data) {
       setProfile(data)
-    } else {
-      const { data: byEmail } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('email', user.email)
-        .maybeSingle()
-
-      if (byEmail) {
-        setProfile(byEmail)
-      } else {
-        setProfile({
-          id: user.id,
-          email: user.email,
-          full_name: user.user_metadata?.full_name || 'Agro Setu User',
-          role:
-            user.email?.toLowerCase() === 'parmar.rajveer26@gmail.com'
-              ? 'admin'
-              : user.user_metadata?.role || 'consumer',
-        })
-      }
+      return data
     }
+
+    const { data: byEmail } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('email', user.email)
+      .maybeSingle()
+
+    if (byEmail) {
+      setProfile(byEmail)
+      return byEmail
+    }
+
+    const fallback = {
+      id: user.id,
+      email: user.email,
+      full_name: user.user_metadata?.full_name || 'Agro Setu User',
+      role:
+        user.email?.toLowerCase() === 'parmar.rajveer26@gmail.com'
+          ? 'admin'
+          : user.user_metadata?.role || 'consumer',
+    }
+    setProfile(fallback)
+    return fallback
+  }
+
+  const refreshProfile = async () => {
+    if (!sessionUser) return null
+    return await loadProfile(sessionUser)
   }
 
   const fetchAllData = async () => {
     setDataLoading(true)
-    const [cropsRes, ordersRes, reviewsRes, logsRes] = await Promise.all([
-      supabase
-        .from('crops')
-        .select('*')
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('orders')
-        .select('*')
-        .order('order_date', { ascending: false }),
-      supabase
-        .from('reviews')
-        .select('*')
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('quality_logs')
-        .select('*')
-        .order('verified_at', { ascending: false }),
-    ])
+    const [cropsRes, farmsRes, ordersRes, reviewsRes, logsRes] =
+      await Promise.all([
+        supabase
+          .from('crops')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabase.from('farm_directory').select('*'),
+        supabase
+          .from('orders')
+          .select('*')
+          .order('order_date', { ascending: false }),
+        supabase
+          .from('reviews')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('quality_logs')
+          .select('*')
+          .order('verified_at', { ascending: false }),
+      ])
 
     if (!cropsRes.error) setCrops(cropsRes.data || [])
+    if (!farmsRes.error) setFarms(farmsRes.data || [])
     if (!ordersRes.error) setOrders(ordersRes.data || [])
     if (!reviewsRes.error) setReviews(reviewsRes.data || [])
     if (!logsRes.error) setQualityLogs(logsRes.data || [])
@@ -122,7 +135,7 @@ export function AppProvider({ children }) {
   }
 
   useEffect(() => {
-    document.title = 'Agro Setu | Direct Farm-to-Consumer Marketplace'
+    document.title = 'Agro Setu | Direct Farm-to-Home & Bulk Trade Marketplace'
 
     supabase.auth.getSession().then(async ({ data }) => {
       const user = data?.session?.user ?? null
@@ -144,7 +157,7 @@ export function AppProvider({ children }) {
     return () => listener.subscription.unsubscribe()
   }, [])
 
-  // Cart Actions (Supports Home Fresh, Wholesale Lots, and Negotiated Bulk Bids)
+  // Cart Actions (Home Fresh, Wholesale Lots, and Negotiated Bulk Bids)
   const addToCart = (crop, qtyToAdd = 1, options = {}) => {
     const isBulk = Boolean(options.isBulk)
     const bulkOfferId = options.bulkOfferId || null
@@ -195,12 +208,14 @@ export function AppProvider({ children }) {
       prev
         .map((item) => {
           if (item.crop.id !== cropId) return item
-          // Keep agreed bulk bid quantity locked
           if (item.bulkOfferId) return item
 
           const maxStock = Number(item.crop.stock_kg || 1)
           const minQty = item.isBulk
-            ? Math.min(maxStock, Math.max(20, Number(item.crop.min_order_kg || 20)))
+            ? Math.min(
+                maxStock,
+                Math.max(20, Number(item.crop.min_order_kg || 20))
+              )
             : Number(item.crop.min_order_kg || 1)
           const next = item.qty + delta
           if (next < minQty) return null
@@ -234,6 +249,7 @@ export function AppProvider({ children }) {
         t,
         sessionUser,
         profile,
+        refreshProfile,
         role,
         isAdmin,
         isFarmer,
@@ -242,6 +258,7 @@ export function AppProvider({ children }) {
         setShowAuthModal,
         logout,
         crops,
+        farms,
         orders,
         reviews,
         qualityLogs,

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useApp } from '../context/AppContext'
-import { AREA_COORDS, getLocalizedCropName } from '../translations'
+import { getLocalizedCropName } from '../translations'
+import { detectGpsLocation, cleanPhone, isValidPhone } from '../utils/geo'
 import {
   Camera,
   Navigation,
@@ -17,6 +19,14 @@ import {
   Check,
   X,
   MessageSquare,
+  BadgeCheck,
+  Copy,
+  Edit3,
+  ExternalLink,
+  MapPin,
+  Sprout,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
 
 const ORDER_STEPS = [
@@ -31,9 +41,9 @@ const OFFER_BADGE = {
   Accepted: 'bg-emerald-100 text-emerald-900',
   Countered: 'bg-blue-100 text-[#1E3A5F]',
   Declined: 'bg-rose-100 text-rose-800',
+  Ordered: 'bg-[#EFECE6] text-[#163020]',
 }
 
-// Compresses large phone photos to fast ~150KB JPEGs before uploading
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -70,6 +80,7 @@ export default function FarmerDashboard() {
     isAdmin,
     sessionUser,
     profile,
+    refreshProfile,
     setShowAuthModal,
     crops,
     orders,
@@ -79,8 +90,32 @@ export default function FarmerDashboard() {
     notify,
   } = useApp()
 
+  const [upgradingRole, setUpgradingRole] = useState(false)
+
+  // Permanent Farm Profile State
+  const [editingProfile, setEditingProfile] = useState(false)
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [detectingGps, setDetectingGps] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const [farmForm, setFarmForm] = useState({
+    farm_name: '',
+    phone: '',
+    farm_bio: '',
+    farm_village: '',
+    farm_taluka: '',
+    farm_district: '',
+    farm_state: '',
+    farm_lat: '',
+    farm_lon: '',
+  })
+
+  // Harvest Form State (Only harvest-specific fields)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [cropError, setCropError] = useState('')
+  const [showLocalNames, setShowLocalNames] = useState(false)
+  const [deletingCropId, setDeletingCropId] = useState(null)
+  const [updatingOrderId, setUpdatingOrderId] = useState(null)
 
   // Live Bulk Offers State
   const [bulkOffers, setBulkOffers] = useState([])
@@ -93,8 +128,6 @@ export default function FarmerDashboard() {
   const todayStr = new Date().toISOString().split('T')[0]
 
   const [form, setForm] = useState({
-    farmer_name: '',
-    farmer_phone: '',
     crop_name: '',
     crop_name_gu: '',
     crop_name_hi: '',
@@ -106,30 +139,34 @@ export default function FarmerDashboard() {
     quality_grade: 'Grade A - Farm Fresh',
     farming_method: 'Natural / Zero-Chemical',
     next_harvest_date: todayStr,
-    district: 'Surendranagar',
-    taluka: 'Chuda',
-    village: '',
-    latitude: 22.4828,
-    longitude: 71.6852,
     image_url: '',
     description: '',
     pickup_available: true,
     delivery_available: true,
   })
 
+  const isFarmProfileReady = Boolean(
+    profile?.farm_profile_completed &&
+      profile?.farm_name?.trim() &&
+      profile?.farm_village?.trim() &&
+      profile?.farm_taluka?.trim() &&
+      profile?.farm_district?.trim() &&
+      isValidPhone(profile?.phone || '')
+  )
+
   useEffect(() => {
-    if (profile) {
-      setForm((prev) => ({
-        ...prev,
-        farmer_name:
-          prev.farmer_name ||
-          profile.business_name ||
-          profile.farm_name ||
-          profile.full_name ||
-          '',
-        farmer_phone: prev.farmer_phone || profile.phone || '',
-      }))
-    }
+    if (!profile) return
+    setFarmForm({
+      farm_name: profile.farm_name || profile.business_name || profile.full_name || '',
+      phone: cleanPhone(profile.phone || ''),
+      farm_bio: profile.farm_bio || '',
+      farm_village: profile.farm_village || '',
+      farm_taluka: profile.farm_taluka || '',
+      farm_district: profile.farm_district || '',
+      farm_state: profile.farm_state || '',
+      farm_lat: profile.farm_lat ?? '',
+      farm_lon: profile.farm_lon ?? '',
+    })
   }, [profile])
 
   const fetchBulkOffers = useCallback(async () => {
@@ -153,28 +190,179 @@ export default function FarmerDashboard() {
     fetchBulkOffers()
   }, [fetchBulkOffers])
 
+  const handleUpgradeToFarmer = async () => {
+    if (!sessionUser) return
+    setUpgradingRole(true)
+    const { error } = await supabase
+      .from('profiles')
+      .update({ role: 'farmer' })
+      .eq('id', sessionUser.id)
+
+    setUpgradingRole(false)
+    if (error) {
+      notify('Could not switch account role: ' + error.message, 'error')
+      return
+    }
+    await refreshProfile()
+    await fetchAllData()
+    notify('Farmer Studio unlocked! Complete your 1-time Farm Profile below.')
+  }
+
   if (!isFarmer) {
     return (
-      <div className="bg-white rounded-3xl border border-[#E8E3DA] p-10 max-w-lg mx-auto text-center space-y-3 shadow-xs">
-        <Lock className="w-10 h-10 text-[#163020] mx-auto" />
+      <div className="bg-white rounded-3xl border border-[#E8E3DA] p-8 sm:p-10 max-w-lg mx-auto text-center space-y-4 shadow-xs">
+        <div className="w-12 h-12 rounded-2xl bg-[#EFECE6] text-[#163020] flex items-center justify-center mx-auto">
+          {sessionUser ? (
+            <Sprout className="w-6 h-6 text-[#D96B27]" />
+          ) : (
+            <Lock className="w-6 h-6" />
+          )}
+        </div>
         <h2 className="font-editorial text-2xl font-extrabold text-[#163020]">
-          Farmer Studio Restricted
+          {sessionUser ? 'Activate Your Farmer Studio' : 'Farmer Studio Restricted'}
         </h2>
         <p className="text-sm text-[#526056]">
-          Only registered Farmers (or Admins) can list harvests, manage bulk
-          offers, and update farm dispatches.
+          {sessionUser
+            ? 'Switch your account to Farmer to receive a permanent Professional Farm ID, list fresh harvests, and receive bulk bids.'
+            : 'Sign in with Google to set up your Farm Profile, list harvests, and manage direct orders.'}
         </p>
-        {!sessionUser && (
+        {sessionUser ? (
+          <button
+            type="button"
+            disabled={upgradingRole}
+            onClick={handleUpgradeToFarmer}
+            className="min-h-11 px-6 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            {upgradingRole ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Activating...
+              </>
+            ) : (
+              'Activate Farmer Account'
+            )}
+          </button>
+        ) : (
           <button
             type="button"
             onClick={() => setShowAuthModal(true)}
             className="min-h-11 px-6 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white font-bold text-sm cursor-pointer"
           >
-            Sign In as Farmer
+            Sign In with Google
           </button>
         )}
       </div>
     )
+  }
+
+  // Auto-GPS + Reverse Geocoding for Permanent Farm Profile
+  const handleAutoDetectFarmGps = async () => {
+    setProfileError('')
+    setDetectingGps(true)
+    try {
+      const loc = await detectGpsLocation()
+      setFarmForm((prev) => ({
+        ...prev,
+        farm_village: loc.village || prev.farm_village,
+        farm_taluka: loc.taluka || prev.farm_taluka,
+        farm_district: loc.district || prev.farm_district,
+        farm_state: loc.state || prev.farm_state,
+        farm_lat: loc.lat,
+        farm_lon: loc.lon,
+      }))
+      if (loc.lookupFailed) {
+        notify('GPS coordinates captured! Please confirm village, taluka, and district.')
+      } else {
+        notify(`Location filled: ${loc.village || loc.taluka}, ${loc.district}`)
+      }
+    } catch (err) {
+      setProfileError(err.message)
+      notify(err.message, 'error')
+    } finally {
+      setDetectingGps(false)
+    }
+  }
+
+  // Save Permanent Farm Profile once + sync active farm crops
+  const handleSaveFarmProfile = async (e) => {
+    e.preventDefault()
+    setProfileError('')
+
+    const farmName = farmForm.farm_name.trim()
+    const phoneDigits = cleanPhone(farmForm.phone)
+    const village = farmForm.farm_village.trim()
+    const taluka = farmForm.farm_taluka.trim()
+    const district = farmForm.farm_district.trim()
+    const state = farmForm.farm_state.trim()
+    const bio = farmForm.farm_bio.trim()
+    const lat = Number(farmForm.farm_lat)
+    const lon = Number(farmForm.farm_lon)
+
+    if (farmName.length < 2) {
+      setProfileError('Enter your official Farm Name (at least 2 characters).')
+      return
+    }
+    if (!isValidPhone(phoneDigits)) {
+      setProfileError('Enter a valid 10-digit WhatsApp / Mobile number.')
+      return
+    }
+    if (!village || !taluka || !district) {
+      setProfileError(
+        'Village, Taluka, and District cannot be empty. Tap Auto-Detect via GPS or type them in.'
+      )
+      return
+    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) {
+      setProfileError('Please tap "Auto-Detect Farm Location via GPS" so nearby buyers can find your farm.')
+      return
+    }
+
+    setSavingProfile(true)
+    const { data: updated, error } = await supabase
+      .from('profiles')
+      .update({
+        farm_name: farmName,
+        phone: phoneDigits,
+        farm_bio: bio || null,
+        farm_village: village,
+        farm_taluka: taluka,
+        farm_district: district,
+        farm_state: state || null,
+        farm_lat: lat,
+        farm_lon: lon,
+        farm_profile_completed: true,
+      })
+      .eq('id', sessionUser.id)
+      .select()
+      .single()
+
+    if (error) {
+      setSavingProfile(false)
+      setProfileError(error.message)
+      notify('Could not save Farm Profile: ' + error.message, 'error')
+      return
+    }
+
+    // Keep farmer's existing crop listings synced with their updated farm profile
+    await supabase
+      .from('crops')
+      .update({
+        farm_code: updated?.farm_code || profile?.farm_code || null,
+        farmer_name: farmName,
+        farmer_phone: phoneDigits,
+        village,
+        taluka,
+        district,
+        latitude: lat,
+        longitude: lon,
+      })
+      .eq('farmer_id', sessionUser.id)
+
+    await refreshProfile()
+    await fetchAllData()
+    setSavingProfile(false)
+    setEditingProfile(false)
+    notify('Permanent Farm Profile saved! Your Farm ID is live.')
   }
 
   const handlePhotoSelect = async (e) => {
@@ -208,53 +396,72 @@ export default function FarmerDashboard() {
     }
   }
 
-  const handleCaptureGps = () => {
-    if (!navigator.geolocation) {
-      notify('GPS not available on this device.', 'error')
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setForm((prev) => ({
-          ...prev,
-          latitude: Number(pos.coords.latitude.toFixed(5)),
-          longitude: Number(pos.coords.longitude.toFixed(5)),
-        }))
-        notify('Live Farm GPS coordinates captured!')
-      },
-      () => notify('GPS permission denied. Using selected taluka.', 'error')
-    )
-  }
-
   const handleSubmitCrop = async (e) => {
     e.preventDefault()
+    setCropError('')
+
+    if (!isFarmProfileReady) {
+      setCropError('Please complete and save your 1-time Farm Profile above first.')
+      return
+    }
+
+    const cropName = form.crop_name.trim()
+    const farmPrice = Number(form.price_per_kg)
+    const retailPrice = Number(form.retail_price_per_kg)
+    const stock = Number(form.stock_kg)
+    const minOrder = Number(form.min_order_kg)
+    const desc = form.description.trim()
+
+    if (cropName.length < 2) {
+      setCropError('Enter a valid Crop Name.')
+      return
+    }
+    if (!Number.isFinite(farmPrice) || farmPrice <= 0) {
+      setCropError('Direct Farm Price must be greater than ₹0.')
+      return
+    }
+    if (!Number.isFinite(retailPrice) || retailPrice < farmPrice) {
+      setCropError('Retail Market Price must be equal to or higher than your Direct Farm Price.')
+      return
+    }
+    if (!Number.isFinite(stock) || stock <= 0) {
+      setCropError('Available Stock (kg) must be greater than 0.')
+      return
+    }
+    if (!Number.isFinite(minOrder) || minOrder < 1 || minOrder > stock) {
+      setCropError('Minimum Order (kg) must be between 1 and Available Stock.')
+      return
+    }
+    if (!form.pickup_available && !form.delivery_available) {
+      setCropError('Enable at least one option: Farm-Gate Pickup or Scheduled Delivery.')
+      return
+    }
+
     setSubmitting(true)
-
-    const areaPreset = AREA_COORDS[form.taluka] || AREA_COORDS.Chuda
-
     const { error } = await supabase.from('crops').insert([
       {
         farmer_id: sessionUser.id,
-        farmer_name: form.farmer_name.trim(),
-        farmer_phone: form.farmer_phone.trim(),
-        crop_name: form.crop_name.trim(),
-        crop_name_gu: form.crop_name_gu.trim() || form.crop_name.trim(),
-        crop_name_hi: form.crop_name_hi.trim() || form.crop_name.trim(),
+        farm_code: profile.farm_code || null,
+        farmer_name: profile.farm_name.trim(),
+        farmer_phone: cleanPhone(profile.phone),
+        crop_name: cropName,
+        crop_name_gu: form.crop_name_gu.trim() || cropName,
+        crop_name_hi: form.crop_name_hi.trim() || cropName,
         category: form.category,
-        price_per_kg: Number(form.price_per_kg),
-        retail_price_per_kg: Number(form.retail_price_per_kg),
-        stock_kg: Number(form.stock_kg),
-        min_order_kg: Number(form.min_order_kg || 1),
-        quality_grade: form.quality_grade,
+        price_per_kg: farmPrice,
+        retail_price_per_kg: retailPrice,
+        stock_kg: stock,
+        min_order_kg: minOrder,
+        quality_grade: form.quality_grade.trim() || 'Grade A - Farm Fresh',
         farming_method: form.farming_method,
         next_harvest_date: form.next_harvest_date || todayStr,
-        district: form.district.trim(),
-        taluka: form.taluka,
-        village: form.village.trim(),
-        latitude: Number(form.latitude || areaPreset.lat),
-        longitude: Number(form.longitude || areaPreset.lon),
+        district: profile.farm_district.trim(),
+        taluka: profile.farm_taluka.trim(),
+        village: profile.farm_village.trim(),
+        latitude: Number(profile.farm_lat),
+        longitude: Number(profile.farm_lon),
         image_url: form.image_url || null,
-        description: form.description.trim(),
+        description: desc,
         pickup_available: form.pickup_available,
         delivery_available: form.delivery_available,
         approval_status: 'Pending',
@@ -263,11 +470,12 @@ export default function FarmerDashboard() {
 
     setSubmitting(false)
     if (error) {
+      setCropError(error.message)
       notify('Could not submit crop: ' + error.message, 'error')
       return
     }
 
-    notify('Crop submitted! Approve it in the Admin panel to publish live.')
+    notify('Harvest submitted for Admin approval!')
     setForm((prev) => ({
       ...prev,
       crop_name: '',
@@ -277,15 +485,17 @@ export default function FarmerDashboard() {
       retail_price_per_kg: '',
       stock_kg: '',
       min_order_kg: 1,
-      village: '',
       image_url: '',
       description: '',
     }))
+    setShowLocalNames(false)
     fetchAllData()
   }
 
   const handleDeleteCrop = async (id) => {
+    setDeletingCropId(id)
     const { error } = await supabase.from('crops').delete().eq('id', id)
+    setDeletingCropId(null)
     if (error) {
       notify(error.message, 'error')
       return
@@ -295,11 +505,13 @@ export default function FarmerDashboard() {
   }
 
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
+    setUpdatingOrderId(orderId)
     const { error } = await supabase
       .from('orders')
       .update({ order_status: newStatus })
       .eq('id', orderId)
 
+    setUpdatingOrderId(null)
     if (error) {
       notify(error.message, 'error')
       return
@@ -308,7 +520,17 @@ export default function FarmerDashboard() {
     fetchAllData()
   }
 
-  const handleOfferDecision = async (offer, status, customPrice = null, note = '') => {
+  const handleOfferDecision = async (
+    offer,
+    status,
+    customPrice = null,
+    note = ''
+  ) => {
+    if (status === 'Countered' && (!Number(customPrice) || Number(customPrice) <= 0)) {
+      notify('Enter a valid counter price per kg.', 'error')
+      return
+    }
+
     setUpdatingOfferId(offer.id)
     const payload = {
       status,
@@ -337,6 +559,13 @@ export default function FarmerDashboard() {
     fetchBulkOffers()
   }
 
+  const copyFarmLink = () => {
+    const ref = profile?.farm_code || encodeURIComponent(profile?.farm_name || '')
+    const url = `${window.location.origin}/farm/${ref}`
+    navigator.clipboard?.writeText(url)
+    notify(`Copied storefront link (${profile?.farm_code || 'Farm'})!`)
+  }
+
   const visibleCrops = isAdmin
     ? crops
     : crops.filter((c) => c.farmer_id === sessionUser?.id)
@@ -345,24 +574,39 @@ export default function FarmerDashboard() {
     ? orders
     : orders.filter((o) => o.farmer_id === sessionUser?.id)
 
+  const farmStorefrontRef =
+    profile?.farm_code || encodeURIComponent(profile?.farm_name || '')
+
   const inputClass =
     'w-full min-h-11 px-3.5 bg-white border border-[#D8D2C5] rounded-xl text-sm text-[#163020] outline-none focus:border-[#163020]'
 
   return (
     <div className="space-y-8 pb-20 md:pb-6">
-      {/* Studio Header */}
+      {/* Studio Header with Professional Farm ID */}
       <section className="bg-[#163020] text-[#FAF8F5] rounded-3xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#D96B27]">
-            Agro Setu Farmer Studio
-          </span>
-          <h1 className="font-editorial text-2xl sm:text-4xl font-extrabold mt-1">
-            {t.farmerTitle}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#D96B27]">
+              Agro Setu Farmer Studio
+            </span>
+            {profile?.farm_code && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 text-xs font-extrabold text-[#FAF8F5]">
+                <BadgeCheck className="w-3.5 h-3.5 text-[#D96B27]" />
+                Farm ID: {profile.farm_code}
+              </span>
+            )}
+          </div>
+          <h1 className="font-editorial text-2xl sm:text-4xl font-extrabold">
+            {profile?.farm_name || t.farmerTitle}
           </h1>
-          <p className="text-[#D8E2DC] text-xs sm:text-sm mt-1">{t.farmerSub}</p>
+          <p className="text-[#D8E2DC] text-xs sm:text-sm">
+            {isFarmProfileReady
+              ? `${profile.farm_village}, ${profile.farm_taluka}, ${profile.farm_district}`
+              : 'Complete your permanent 1-time Farm Profile below to start listing harvests.'}
+          </p>
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex gap-2.5">
           <div className="px-4 py-2.5 rounded-2xl bg-white/10 border border-white/15 text-center">
             <div className="text-lg font-extrabold">{visibleCrops.length}</div>
             <div className="text-[11px] text-[#D8E2DC]">Listings</div>
@@ -377,6 +621,262 @@ export default function FarmerDashboard() {
           </div>
         </div>
       </section>
+
+      {/* PERMANENT 1-TIME FARM PROFILE CARD */}
+      {isFarmProfileReady && !editingProfile ? (
+        <section className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-extrabold">
+                <BadgeCheck className="w-3.5 h-3.5" />
+                Verified Farm Profile Saved
+              </span>
+              {profile.farm_code && (
+                <span className="px-2.5 py-1 rounded-full bg-[#EFECE6] text-[#163020] text-xs font-extrabold">
+                  ID: {profile.farm_code}
+                </span>
+              )}
+            </div>
+            <div className="font-bold text-[#163020] text-base">
+              {profile.farm_name} • +91 {cleanPhone(profile.phone)}
+            </div>
+            <div className="text-xs text-[#526056] flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-[#D96B27]" />
+              {profile.farm_village}, {profile.farm_taluka},{' '}
+              {profile.farm_district}
+              {profile.farm_state ? `, ${profile.farm_state}` : ''}
+            </div>
+            {profile.farm_bio && (
+              <p className="text-xs text-[#526056] pt-0.5 max-w-2xl">
+                {profile.farm_bio}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={`/farm/${farmStorefrontRef}`}
+              className="min-h-10 px-3.5 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Public Farm Page
+            </Link>
+            <button
+              type="button"
+              onClick={copyFarmLink}
+              className="min-h-10 px-3.5 rounded-xl bg-[#EFECE6] hover:bg-[#E8E3DA] text-[#163020] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              Copy ID Link
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingProfile(true)}
+              className="min-h-10 px-3.5 rounded-xl bg-white border border-[#D8D2C5] hover:border-[#163020] text-[#163020] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              Edit Farm Profile
+            </button>
+          </div>
+        </section>
+      ) : (
+        <form
+          onSubmit={handleSaveFarmProfile}
+          className="bg-white rounded-3xl border-2 border-[#D96B27]/40 p-5 sm:p-6 shadow-xs space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8E3DA] pb-3.5">
+            <div>
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#D96B27]">
+                {isFarmProfileReady ? 'Update Farm Details' : 'Step 1 • Required Once'}
+              </span>
+              <h2 className="font-editorial text-xl font-extrabold text-[#163020]">
+                Permanent Farm Profile &amp; GPS Location
+              </h2>
+              <p className="text-xs text-[#526056] mt-0.5">
+                Fill this once. Every harvest you add will automatically use
+                your verified Farm ID, contact number, and GPS location.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={detectingGps}
+              onClick={handleAutoDetectFarmGps}
+              className="min-h-11 px-4 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              {detectingGps ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Detecting Farm Location...
+                </>
+              ) : (
+                <>
+                  <Navigation className="w-4 h-4" />
+                  Auto-Detect Farm Location via GPS
+                </>
+              )}
+            </button>
+          </div>
+
+          {profileError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">
+              {profileError}
+            </div>
+          )}
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block text-[11px] font-bold text-[#526056] mb-1">
+                Farm / Kisan Name *
+              </label>
+              <input
+                required
+                placeholder="e.g., Parmar Natural Farm"
+                value={farmForm.farm_name}
+                onChange={(e) =>
+                  setFarmForm({ ...farmForm, farm_name: e.target.value })
+                }
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#526056] mb-1">
+                10-Digit Mobile / WhatsApp *
+              </label>
+              <input
+                required
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                placeholder="9876543210"
+                value={farmForm.phone}
+                onChange={(e) =>
+                  setFarmForm({ ...farmForm, phone: cleanPhone(e.target.value) })
+                }
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#526056] mb-1">
+                Village / Town *
+              </label>
+              <input
+                required
+                placeholder="Auto-filled by GPS"
+                value={farmForm.farm_village}
+                onChange={(e) =>
+                  setFarmForm({ ...farmForm, farm_village: e.target.value })
+                }
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#526056] mb-1">
+                Taluka / Sub-District *
+              </label>
+              <input
+                required
+                placeholder="Auto-filled by GPS"
+                value={farmForm.farm_taluka}
+                onChange={(e) =>
+                  setFarmForm({ ...farmForm, farm_taluka: e.target.value })
+                }
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#526056] mb-1">
+                District *
+              </label>
+              <input
+                required
+                placeholder="Auto-filled by GPS"
+                value={farmForm.farm_district}
+                onChange={(e) =>
+                  setFarmForm({ ...farmForm, farm_district: e.target.value })
+                }
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-[#526056] mb-1">
+                State
+              </label>
+              <input
+                placeholder="e.g., Gujarat"
+                value={farmForm.farm_state}
+                onChange={(e) =>
+                  setFarmForm({ ...farmForm, farm_state: e.target.value })
+                }
+                className={inputClass}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-[#526056] mb-1">
+              About Your Farm (Optional — shown on your Public Farm Page)
+            </label>
+            <textarea
+              rows={2}
+              placeholder="e.g., 15-bigha family farm using drip irrigation and natural inputs."
+              value={farmForm.farm_bio}
+              onChange={(e) =>
+                setFarmForm({ ...farmForm, farm_bio: e.target.value })
+              }
+              className="w-full px-3.5 py-2.5 bg-white border border-[#D8D2C5] rounded-xl text-sm text-[#163020] outline-none focus:border-[#163020]"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="text-xs font-semibold text-[#526056]">
+              {farmForm.farm_lat && farmForm.farm_lon ? (
+                <span className="text-[#163020] font-bold">
+                  GPS Locked: {farmForm.farm_lat}, {farmForm.farm_lon}
+                </span>
+              ) : (
+                <span className="text-amber-800 font-bold">
+                  GPS not captured yet — tap Auto-Detect Farm Location above.
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {isFarmProfileReady && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProfile(false)
+                    setProfileError('')
+                  }}
+                  className="min-h-11 px-4 rounded-xl bg-white border border-[#D8D2C5] text-xs font-bold text-[#526056] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="min-h-11 px-6 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {savingProfile ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Saving Farm Profile...
+                  </>
+                ) : (
+                  'Save Permanent Farm Profile'
+                )}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
 
       {/* INCOMING BULK TRADE OFFERS */}
       <section className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-4">
@@ -400,6 +900,7 @@ export default function FarmerDashboard() {
             {bulkOffers.map((offer) => {
               const isCountering = counteringId === offer.id
               const busy = updatingOfferId === offer.id
+              const locked = offer.status === 'Ordered'
               return (
                 <div
                   key={offer.id}
@@ -414,20 +915,25 @@ export default function FarmerDashboard() {
                         </span>
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-                            OFFER_BADGE[offer.status] || 'bg-slate-100 text-slate-700'
+                            OFFER_BADGE[offer.status] ||
+                            'bg-slate-100 text-slate-700'
                           }`}
                         >
                           {offer.status}
                         </span>
                       </div>
                       <div className="text-xs text-[#526056]">
-                        Buyer: <strong className="text-[#163020]">{offer.buyer_name}</strong>
+                        Buyer:{' '}
+                        <strong className="text-[#163020]">
+                          {offer.buyer_name}
+                        </strong>
                         {offer.buyer_business ? ` (${offer.buyer_business})` : ''}
                         {offer.buyer_phone ? ` • ${offer.buyer_phone}` : ''}
                       </div>
                       <div className="text-xs font-extrabold text-[#1E3A5F]">
                         Total Bid Value: ₹{offer.total_offer_amount}
-                        {offer.status === 'Countered' && offer.counter_price_per_kg
+                        {offer.status === 'Countered' &&
+                        offer.counter_price_per_kg
                           ? ` • Your Counter: ₹${offer.counter_price_per_kg}/kg`
                           : ''}
                       </div>
@@ -441,7 +947,7 @@ export default function FarmerDashboard() {
                     <div className="flex flex-wrap items-center gap-2">
                       {offer.buyer_phone && (
                         <a
-                          href={`https://wa.me/91${offer.buyer_phone.replace(/\D/g, '')}?text=${encodeURIComponent(
+                          href={`https://wa.me/91${cleanPhone(offer.buyer_phone)}?text=${encodeURIComponent(
                             `Namaste ${offer.buyer_name}! Regarding your Agro Setu bulk offer for ${offer.crop_name} (${offer.quantity_kg} kg @ ₹${offer.offered_price_per_kg}/kg).`
                           )}`}
                           target="_blank"
@@ -453,43 +959,51 @@ export default function FarmerDashboard() {
                         </a>
                       )}
 
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleOfferDecision(offer, 'Accepted')}
-                        className="min-h-9 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        Accept
-                      </button>
+                      {!locked && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleOfferDecision(offer, 'Accepted')}
+                            className="min-h-9 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                          >
+                            {busy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5" />
+                            )}
+                            Accept
+                          </button>
 
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setCounteringId(isCountering ? null : offer.id)
-                          setCounterPrice(String(offer.offered_price_per_kg))
-                          setCounterNote('')
-                        }}
-                        className="min-h-9 px-3 rounded-xl bg-white border border-[#1E3A5F] text-[#1E3A5F] hover:bg-blue-50 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        Counter
-                      </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setCounteringId(isCountering ? null : offer.id)
+                              setCounterPrice(String(offer.offered_price_per_kg))
+                              setCounterNote('')
+                            }}
+                            className="min-h-9 px-3 rounded-xl bg-white border border-[#1E3A5F] text-[#1E3A5F] hover:bg-blue-50 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            Counter
+                          </button>
 
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleOfferDecision(offer, 'Declined')}
-                        className="min-h-9 px-3 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        Decline
-                      </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleOfferDecision(offer, 'Declined')}
+                            className="min-h-9 px-3 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            Decline
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
-                  {isCountering && (
+                  {isCountering && !locked && (
                     <div className="pt-3 border-t border-[#E8E3DA] flex flex-wrap items-center gap-2">
                       <input
                         type="number"
@@ -519,7 +1033,7 @@ export default function FarmerDashboard() {
                         }
                         className="min-h-10 px-4 rounded-xl bg-[#1E3A5F] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                       >
-                        Send Counter
+                        {busy ? 'Sending...' : 'Send Counter'}
                       </button>
                     </div>
                   )}
@@ -530,25 +1044,31 @@ export default function FarmerDashboard() {
         )}
       </section>
 
-      {/* ADD NEW CROP FORM */}
+      {/* FAST HARVEST LISTING FORM (ONLY NECESSARY HARVEST FIELDS) */}
       <form
         onSubmit={handleSubmitCrop}
-        className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-5"
+        className={`bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-5 ${
+          !isFarmProfileReady ? 'opacity-60 pointer-events-none select-none' : ''
+        }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E3DA] pb-3.5">
-          <h2 className="font-editorial text-xl font-extrabold text-[#163020] flex items-center gap-2">
-            <Plus className="w-5 h-5 text-[#D96B27]" />
-            {t.addNewCrop}
-          </h2>
-          <button
-            type="button"
-            onClick={handleCaptureGps}
-            className="min-h-10 px-3.5 rounded-xl bg-[#EFECE6] hover:bg-[#E8E3DA] text-[#163020] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            <Navigation className="w-3.5 h-3.5 text-[#D96B27]" />
-            {t.captureGps} ({form.latitude}, {form.longitude})
-          </button>
+          <div>
+            <h2 className="font-editorial text-xl font-extrabold text-[#163020] flex items-center gap-2">
+              <Plus className="w-5 h-5 text-[#D96B27]" />
+              {t.addNewCrop}
+            </h2>
+            <p className="text-xs text-[#526056] mt-0.5">
+              Farm name, phone, village, and GPS are attached automatically from
+              your saved Farm Profile.
+            </p>
+          </div>
         </div>
+
+        {cropError && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">
+            {cropError}
+          </div>
+        )}
 
         {/* Camera / Gallery Photo Uploader */}
         <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-dashed border-[#D8D2C5] flex flex-col sm:flex-row items-center gap-4">
@@ -569,15 +1089,15 @@ export default function FarmerDashboard() {
               Upload Real Harvest Photo (Phone Camera or Gallery)
             </div>
             <p className="text-xs text-[#526056]">
-              Listings with real farm photos get 3x more direct orders. Images
-              are auto-compressed for fast rural uploads.
+              Listings with real farm photos get 3x more direct orders. Auto-compressed
+              for fast mobile uploads.
             </p>
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
               <label className="min-h-10 px-4 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs">
                 {uploadingPhoto ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Compressing & Uploading...
+                    Compressing &amp; Uploading...
                   </>
                 ) : (
                   <>
@@ -604,168 +1124,193 @@ export default function FarmerDashboard() {
           </div>
         </div>
 
-        {/* Crop Details Grid */}
+        {/* Core Required Harvest Inputs */}
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          <input
-            required
-            placeholder={t.farmerName}
-            value={form.farmer_name}
-            onChange={(e) => setForm({ ...form, farmer_name: e.target.value })}
-            className={inputClass}
-          />
-          <input
-            required
-            placeholder={t.farmerPhone}
-            value={form.farmer_phone}
-            onChange={(e) => setForm({ ...form, farmer_phone: e.target.value })}
-            className={inputClass}
-          />
-          <select
-            value={form.category}
-            onChange={(e) => setForm({ ...form, category: e.target.value })}
-            className={inputClass}
-          >
-            <option value="Spices">{t.Spices || 'Spices'}</option>
-            <option value="Grains">{t.Grains || 'Grains'}</option>
-            <option value="Fruits">{t.Fruits || 'Fruits'}</option>
-            <option value="Vegetables">{t.Vegetables || 'Vegetables'}</option>
-            <option value="Dairy">{t.Dairy || 'Dairy'}</option>
-          </select>
+          <div>
+            <label className="block text-[11px] font-bold text-[#526056] mb-1">
+              Crop Name *
+            </label>
+            <input
+              required
+              placeholder="e.g., Fresh Kesar Mango, Cumin"
+              value={form.crop_name}
+              onChange={(e) => setForm({ ...form, crop_name: e.target.value })}
+              className={inputClass}
+            />
+          </div>
 
-          <input
-            required
-            placeholder={t.cropNameEn}
-            value={form.crop_name}
-            onChange={(e) => setForm({ ...form, crop_name: e.target.value })}
-            className={inputClass}
-          />
-          <input
-            placeholder={t.cropNameGu}
-            value={form.crop_name_gu}
-            onChange={(e) => setForm({ ...form, crop_name_gu: e.target.value })}
-            className={inputClass}
-          />
-          <input
-            placeholder={t.cropNameHi}
-            value={form.crop_name_hi}
-            onChange={(e) => setForm({ ...form, crop_name_hi: e.target.value })}
-            className={inputClass}
-          />
+          <div>
+            <label className="block text-[11px] font-bold text-[#526056] mb-1">
+              Category *
+            </label>
+            <select
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}
+              className={inputClass}
+            >
+              <option value="Spices">{t.Spices || 'Spices'}</option>
+              <option value="Grains">{t.Grains || 'Grains'}</option>
+              <option value="Fruits">{t.Fruits || 'Fruits'}</option>
+              <option value="Vegetables">{t.Vegetables || 'Vegetables'}</option>
+              <option value="Dairy">{t.Dairy || 'Dairy'}</option>
+            </select>
+          </div>
 
-          <input
-            required
-            type="number"
-            min="1"
-            placeholder={t.farmPriceKg}
-            value={form.price_per_kg}
-            onChange={(e) => setForm({ ...form, price_per_kg: e.target.value })}
-            className={inputClass}
-          />
-          <input
-            required
-            type="number"
-            min="1"
-            placeholder={t.marketPriceKg}
-            value={form.retail_price_per_kg}
-            onChange={(e) =>
-              setForm({ ...form, retail_price_per_kg: e.target.value })
-            }
-            className={inputClass}
-          />
-          <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] font-bold text-[#526056] mb-1">
+              Farming Method
+            </label>
+            <select
+              value={form.farming_method}
+              onChange={(e) =>
+                setForm({ ...form, farming_method: e.target.value })
+              }
+              className={inputClass}
+            >
+              <option value="Natural / Zero-Chemical">
+                Natural / Zero-Chemical
+              </option>
+              <option value="Certified Organic">Certified Organic</option>
+              <option value="Desi / Traditional">Desi / Traditional</option>
+              <option value="Conventional Farm Fresh">
+                Conventional Farm Fresh
+              </option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-[#526056] mb-1">
+              Your Direct Farm Price (₹/kg) *
+            </label>
             <input
               required
               type="number"
               min="1"
-              placeholder="Stock kg (20+ Bulk)"
-              value={form.stock_kg}
-              onChange={(e) => setForm({ ...form, stock_kg: e.target.value })}
-              className={inputClass}
-            />
-            <input
-              type="number"
-              min="1"
-              placeholder="Min kg"
-              title="Minimum order quantity in kg"
-              value={form.min_order_kg}
+              placeholder="e.g., 60"
+              value={form.price_per_kg}
               onChange={(e) =>
-                setForm({ ...form, min_order_kg: e.target.value })
+                setForm({ ...form, price_per_kg: e.target.value })
               }
               className={inputClass}
             />
           </div>
 
-          <select
-            value={form.farming_method}
-            onChange={(e) =>
-              setForm({ ...form, farming_method: e.target.value })
-            }
-            className={inputClass}
-          >
-            <option value="Natural / Zero-Chemical">Natural / Zero-Chemical</option>
-            <option value="Certified Organic">Certified Organic</option>
-            <option value="Desi / Traditional">Desi / Traditional</option>
-            <option value="Conventional Farm Fresh">Conventional Farm Fresh</option>
-          </select>
+          <div>
+            <label className="block text-[11px] font-bold text-[#526056] mb-1">
+              Market / Retail Price (₹/kg) *
+            </label>
+            <input
+              required
+              type="number"
+              min="1"
+              placeholder="e.g., 85"
+              value={form.retail_price_per_kg}
+              onChange={(e) =>
+                setForm({ ...form, retail_price_per_kg: e.target.value })
+              }
+              className={inputClass}
+            />
+          </div>
 
-          <input
-            placeholder={t.qualityGrade}
-            value={form.quality_grade}
-            onChange={(e) =>
-              setForm({ ...form, quality_grade: e.target.value })
-            }
-            className={inputClass}
-          />
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[11px] font-bold text-[#526056] mb-1">
+                Stock (kg) *
+              </label>
+              <input
+                required
+                type="number"
+                min="1"
+                placeholder="20+ Bulk"
+                value={form.stock_kg}
+                onChange={(e) => setForm({ ...form, stock_kg: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#526056] mb-1">
+                Min Order *
+              </label>
+              <input
+                required
+                type="number"
+                min="1"
+                value={form.min_order_kg}
+                onChange={(e) =>
+                  setForm({ ...form, min_order_kg: e.target.value })
+                }
+                className={inputClass}
+              />
+            </div>
+          </div>
 
-          <input
-            type="date"
-            title="Next Harvest Date"
-            value={form.next_harvest_date}
-            onChange={(e) =>
-              setForm({ ...form, next_harvest_date: e.target.value })
-            }
-            className={inputClass}
-          />
+          <div>
+            <label className="block text-[11px] font-bold text-[#526056] mb-1">
+              Quality Grade
+            </label>
+            <input
+              value={form.quality_grade}
+              onChange={(e) =>
+                setForm({ ...form, quality_grade: e.target.value })
+              }
+              className={inputClass}
+            />
+          </div>
 
-          <input
-            required
-            placeholder={t.district}
-            value={form.district}
-            onChange={(e) => setForm({ ...form, district: e.target.value })}
-            className={inputClass}
-          />
-          <select
-            value={form.taluka}
-            onChange={(e) => {
-              const taluka = e.target.value
-              const coords = AREA_COORDS[taluka]
-              setForm({
-                ...form,
-                taluka,
-                latitude: coords ? coords.lat : form.latitude,
-                longitude: coords ? coords.lon : form.longitude,
-              })
-            }}
-            className={inputClass}
-          >
-            {Object.keys(AREA_COORDS).map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-          <input
-            required
-            placeholder={t.village}
-            value={form.village}
-            onChange={(e) => setForm({ ...form, village: e.target.value })}
-            className={inputClass}
-          />
+          <div>
+            <label className="block text-[11px] font-bold text-[#526056] mb-1">
+              Next Harvest Date
+            </label>
+            <input
+              type="date"
+              value={form.next_harvest_date}
+              onChange={(e) =>
+                setForm({ ...form, next_harvest_date: e.target.value })
+              }
+              className={inputClass}
+            />
+          </div>
+
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={() => setShowLocalNames((v) => !v)}
+              className="w-full min-h-11 px-3.5 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA] text-xs font-bold text-[#163020] flex items-center justify-between cursor-pointer"
+            >
+              <span>Gujarati / Hindi Names (Optional)</span>
+              {showLocalNames ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {showLocalNames && (
+          <div className="grid sm:grid-cols-2 gap-3.5 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA]">
+            <input
+              placeholder="Crop Name in Gujarati (optional)"
+              value={form.crop_name_gu}
+              onChange={(e) =>
+                setForm({ ...form, crop_name_gu: e.target.value })
+              }
+              className={inputClass}
+            />
+            <input
+              placeholder="Crop Name in Hindi (optional)"
+              value={form.crop_name_hi}
+              onChange={(e) =>
+                setForm({ ...form, crop_name_hi: e.target.value })
+              }
+              className={inputClass}
+            />
+          </div>
+        )}
 
         <textarea
           rows={2}
-          placeholder={t.description}
+          placeholder="Short harvest note (taste, variety, freshly plucked timing)..."
           value={form.description}
           onChange={(e) => setForm({ ...form, description: e.target.value })}
           className="w-full px-3.5 py-2.5 bg-white border border-[#D8D2C5] rounded-xl text-sm text-[#163020] outline-none focus:border-[#163020]"
@@ -797,10 +1342,17 @@ export default function FarmerDashboard() {
 
           <button
             type="submit"
-            disabled={submitting || uploadingPhoto}
-            className="min-h-12 px-7 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm shadow-xs cursor-pointer disabled:opacity-60"
+            disabled={submitting || uploadingPhoto || !isFarmProfileReady}
+            className="min-h-12 px-7 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm shadow-xs inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
           >
-            {submitting ? 'Submitting...' : t.submitCrop}
+            {submitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Publishing Harvest...
+              </>
+            ) : (
+              t.submitCrop
+            )}
           </button>
         </div>
       </form>
@@ -815,7 +1367,7 @@ export default function FarmerDashboard() {
         {incomingOrders.length === 0 ? (
           <p className="text-sm text-[#526056]">
             No incoming farm orders yet. Once a customer places an order, you
-            can update packing & delivery status right here.
+            can update packing &amp; delivery status right here.
           </p>
         ) : (
           <div className="space-y-3">
@@ -830,7 +1382,9 @@ export default function FarmerDashboard() {
                     <span className="text-[#D96B27]">(₹{o.total_price})</span>
                   </div>
                   <div className="text-xs text-[#526056]">
-                    Buyer: <strong className="text-[#163020]">{o.consumer_name}</strong> ({o.consumer_phone}) •{' '}
+                    Buyer:{' '}
+                    <strong className="text-[#163020]">{o.consumer_name}</strong>{' '}
+                    ({o.consumer_phone}) •{' '}
                     <strong>{o.fulfillment_type || 'Scheduled Delivery'}</strong>
                   </div>
                   <div className="text-xs text-[#526056]">
@@ -841,7 +1395,7 @@ export default function FarmerDashboard() {
                 <div className="flex flex-wrap items-center gap-2">
                   {o.consumer_phone && (
                     <a
-                      href={`https://wa.me/91${o.consumer_phone.replace(/\D/g, '')}?text=${encodeURIComponent(
+                      href={`https://wa.me/91${cleanPhone(o.consumer_phone)}?text=${encodeURIComponent(
                         `Hello ${o.consumer_name}! Update from Agro Setu: Your order for ${o.crop_name} (${o.quantity_kg} kg) is currently "${o.order_status}".`
                       )}`}
                       target="_blank"
@@ -853,11 +1407,12 @@ export default function FarmerDashboard() {
                   )}
 
                   <select
+                    disabled={updatingOrderId === o.id}
                     value={o.order_status}
                     onChange={(e) =>
                       handleUpdateOrderStatus(o.id, e.target.value)
                     }
-                    className="min-h-10 px-3 rounded-xl border border-[#D8D2C5] bg-white text-xs font-bold text-[#163020]"
+                    className="min-h-10 px-3 rounded-xl border border-[#D8D2C5] bg-white text-xs font-bold text-[#163020] disabled:opacity-60"
                   >
                     {ORDER_STEPS.map((st) => (
                       <option key={st} value={st}>
@@ -954,11 +1509,16 @@ export default function FarmerDashboard() {
                     <td className="p-3 text-right">
                       <button
                         type="button"
+                        disabled={deletingCropId === c.id}
                         onClick={() => handleDeleteCrop(c.id)}
-                        className="text-rose-600 hover:bg-rose-50 p-2 rounded-xl cursor-pointer"
+                        className="text-rose-600 hover:bg-rose-50 p-2 rounded-xl cursor-pointer disabled:opacity-50"
                         title={t.delete}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        {deletingCropId === c.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-4 h-4" />
+                        )}
                       </button>
                     </td>
                   </tr>

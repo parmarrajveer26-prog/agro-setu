@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useApp } from '../context/AppContext'
 import { getLocalizedCropName } from '../translations'
+import { detectGpsLocation, cleanPhone, isValidPhone } from '../utils/geo'
 import {
   X,
   Plus,
@@ -14,6 +15,8 @@ import {
   CheckCircle,
   MessageCircle,
   LogIn,
+  Navigation,
+  Loader2,
 } from 'lucide-react'
 
 export default function CartDrawer() {
@@ -28,6 +31,8 @@ export default function CartDrawer() {
     t,
     sessionUser,
     profile,
+    userLoc,
+    setUserLoc,
     setShowAuthModal,
     fetchAllData,
     notify,
@@ -39,15 +44,23 @@ export default function CartDrawer() {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
+  const [locating, setLocating] = useState(false)
+  const [formError, setFormError] = useState('')
   const [placing, setPlacing] = useState(false)
   const [lastOrderSummary, setLastOrderSummary] = useState(null)
 
   useEffect(() => {
     if (profile) {
       if (!name) setName(profile.full_name || '')
-      if (!phone) setPhone(profile.phone || '')
+      if (!phone) setPhone(cleanPhone(profile.phone || ''))
     }
   }, [profile])
+
+  useEffect(() => {
+    if (!address && userLoc?.fullAddress) {
+      setAddress(userLoc.fullAddress)
+    }
+  }, [userLoc])
 
   if (!cartOpen) return null
 
@@ -68,11 +81,57 @@ export default function CartDrawer() {
   const grandTotal =
     breakdown.subtotal + breakdown.platformFee + breakdown.deliveryFee
 
+  const handleAutoFillAddress = async () => {
+    setFormError('')
+    setLocating(true)
+    try {
+      const loc = await detectGpsLocation()
+      setAddress(loc.fullAddress)
+      setUserLoc({
+        label: loc.label,
+        village: loc.village,
+        taluka: loc.taluka,
+        district: loc.district,
+        state: loc.state,
+        fullAddress: loc.fullAddress,
+        lat: loc.lat,
+        lon: loc.lon,
+      })
+      notify(`Delivery area filled: ${loc.label}`)
+    } catch (err) {
+      setFormError(err.message)
+      notify(err.message, 'error')
+    } finally {
+      setLocating(false)
+    }
+  }
+
   const handleCheckout = async (e) => {
     e.preventDefault()
+    setFormError('')
+
     if (!sessionUser) {
       notify('Sign in with Google in 1 tap to confirm your order.', 'error')
       setShowAuthModal(true)
+      return
+    }
+
+    const trimmedName = name.trim()
+    const cleanedPhone = cleanPhone(phone)
+    const trimmedAddress = address.trim()
+
+    if (trimmedName.length < 2) {
+      setFormError('Please enter your full name.')
+      return
+    }
+    if (!isValidPhone(cleanedPhone)) {
+      setFormError('Please enter a valid 10-digit mobile number.')
+      return
+    }
+    if (fulfillmentType !== 'Farm Pickup' && trimmedAddress.length < 6) {
+      setFormError(
+        'Delivery address cannot be empty. Tap "Use GPS" or type your village, taluka, and district.'
+      )
       return
     }
 
@@ -85,12 +144,12 @@ export default function CartDrawer() {
     }))
 
     const { data, error } = await supabase.rpc('place_cart_order', {
-      p_consumer_name: name.trim(),
-      p_consumer_phone: phone.trim(),
+      p_consumer_name: trimmedName,
+      p_consumer_phone: cleanedPhone,
       p_delivery_address:
         fulfillmentType === 'Farm Pickup'
-          ? `Farm-Gate Pickup (${address.trim() || 'Self Pickup'})`
-          : address.trim(),
+          ? `Farm-Gate Pickup (${trimmedAddress || 'Self Pickup'})`
+          : trimmedAddress,
       p_payment_mode: paymentMode,
       p_fulfillment_type: fulfillmentType,
       p_items: itemsPayload,
@@ -98,13 +157,16 @@ export default function CartDrawer() {
 
     setPlacing(false)
     if (error) {
+      setFormError(error.message)
       notify(error.message, 'error')
       return
     }
 
     const firstPhone = cart[0]?.crop?.farmer_phone || ''
     const summaryText = cart
-      .map((i) => `${i.crop.crop_name} (${i.qty} kg @ ₹${i.crop.price_per_kg}/kg)`)
+      .map(
+        (i) => `${i.crop.crop_name} (${i.qty} kg @ ₹${i.crop.price_per_kg}/kg)`
+      )
       .join(', ')
 
     setLastOrderSummary({
@@ -142,6 +204,7 @@ export default function CartDrawer() {
             type="button"
             onClick={() => {
               setLastOrderSummary(null)
+              setFormError('')
               setCartOpen(false)
             }}
             className="p-2 rounded-xl hover:bg-[#EFECE6] text-[#526056] cursor-pointer"
@@ -176,7 +239,7 @@ export default function CartDrawer() {
 
               {lastOrderSummary.farmerPhone && (
                 <a
-                  href={`https://wa.me/91${lastOrderSummary.farmerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(
+                  href={`https://wa.me/91${cleanPhone(lastOrderSummary.farmerPhone)}?text=${encodeURIComponent(
                     `Namaste! I just placed an Agro Setu order (${lastOrderSummary.summaryText}) for ₹${lastOrderSummary.total} (${lastOrderSummary.fulfillmentType}).`
                   )}`}
                   target="_blank"
@@ -364,7 +427,13 @@ export default function CartDrawer() {
                 </div>
               </div>
 
-              {/* Checkout Form */}
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">
+                  {formError}
+                </div>
+              )}
+
+              {/* Checkout Form with 1-Tap GPS Auto-Fill */}
               <form
                 id="cart-checkout-form"
                 onSubmit={handleCheckout}
@@ -379,23 +448,52 @@ export default function CartDrawer() {
                 />
                 <input
                   required
-                  placeholder={t.yourPhone}
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="10-Digit Mobile Number"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => setPhone(cleanPhone(e.target.value))}
                   className="w-full min-h-11 px-3.5 bg-white border border-[#D8D2C5] rounded-xl text-sm text-[#163020]"
                 />
-                <textarea
-                  required={fulfillmentType !== 'Farm Pickup'}
-                  rows={2}
-                  placeholder={
-                    fulfillmentType === 'Farm Pickup'
-                      ? 'Pickup time note (e.g., Tomorrow 8 AM)'
-                      : t.deliveryAddress
-                  }
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-white border border-[#D8D2C5] rounded-xl text-sm text-[#163020]"
-                />
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#526056]">
+                      {fulfillmentType === 'Farm Pickup'
+                        ? 'Pickup Time Note'
+                        : 'Delivery Address (Village, Taluka, District) *'}
+                    </span>
+                    {fulfillmentType !== 'Farm Pickup' && (
+                      <button
+                        type="button"
+                        disabled={locating}
+                        onClick={handleAutoFillAddress}
+                        className="px-2.5 py-1 rounded-lg bg-[#EFECE6] hover:bg-[#E8E3DA] text-[#163020] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        {locating ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Navigation className="w-3 h-3 text-[#D96B27]" />
+                        )}
+                        {locating ? 'Locating...' : 'Use GPS'}
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    required={fulfillmentType !== 'Farm Pickup'}
+                    rows={2}
+                    placeholder={
+                      fulfillmentType === 'Farm Pickup'
+                        ? 'Pickup time note (e.g., Tomorrow 8 AM)'
+                        : 'Tap "Use GPS" or type house/street, village, taluka, district'
+                    }
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#D8D2C5] rounded-xl text-sm text-[#163020]"
+                  />
+                </div>
+
                 <select
                   value={paymentMode}
                   onChange={(e) => setPaymentMode(e.target.value)}
@@ -447,11 +545,16 @@ export default function CartDrawer() {
               type="submit"
               form="cart-checkout-form"
               disabled={placing}
-              className="w-full min-h-12 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm shadow-xs cursor-pointer disabled:opacity-60"
+              className="w-full min-h-12 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              {placing
-                ? 'Confirming Order...'
-                : `${t.confirmOrder} • ₹${grandTotal}`}
+              {placing ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Confirming Order...
+                </>
+              ) : (
+                `${t.confirmOrder} • ₹${grandTotal}`
+              )}
             </button>
           </div>
         )}

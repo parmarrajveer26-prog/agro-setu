@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   BrowserRouter,
   Routes,
@@ -18,6 +18,7 @@ import BulkTradePage from './pages/BulkTradePage'
 import FarmerDashboard from './pages/FarmerDashboard'
 import OrdersPage from './pages/OrdersPage'
 import { getDistanceKm, getLocalizedCropName } from './translations'
+import { cleanPhone } from './utils/geo'
 import { supabase } from './supabaseClient'
 import {
   Sprout,
@@ -37,6 +38,13 @@ import {
   Share2,
   Star,
   Building2,
+  BadgeCheck,
+  MessageCircle,
+  Search,
+  Loader2,
+  RotateCcw,
+  Ban,
+  Check,
 } from 'lucide-react'
 
 const CATEGORIES = ['All', 'Vegetables', 'Fruits', 'Grains', 'Spices', 'Dairy']
@@ -198,7 +206,13 @@ function CropDetailPage() {
   const navigate = useNavigate()
   const { crops, reviews, lang, t, userLoc, addToCart } = useApp()
   const crop = crops.find((c) => c.id === id)
-  const [qty, setQty] = useState(Number(crop?.min_order_kg || 2))
+  const [qty, setQty] = useState(1)
+
+  useEffect(() => {
+    if (crop) {
+      setQty(Math.max(1, Number(crop.min_order_kg || 1)))
+    }
+  }, [crop?.id, crop?.min_order_kg])
 
   if (!crop) {
     return (
@@ -222,10 +236,14 @@ function CropDetailPage() {
   )
   const cropReviews = reviews.filter((r) => r.crop_id === crop.id)
   const shareUrl = window.location.href
+  const farmUrl = `/farm/${crop.farm_code || encodeURIComponent(crop.farmer_name)}`
+  const minQty = Number(crop.min_order_kg || 1)
+  const maxQty = Number(crop.stock_kg || 0)
 
   return (
     <div className="space-y-6 pb-20 md:pb-6">
       <button
+        type="button"
         onClick={() => navigate(-1)}
         className="inline-flex items-center gap-1.5 text-sm font-bold text-[#163020] hover:underline cursor-pointer"
       >
@@ -293,18 +311,24 @@ function CropDetailPage() {
             </div>
 
             <Link
-              to={`/farm/${encodeURIComponent(crop.farmer_name)}`}
+              to={farmUrl}
               className="mt-4 p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA] flex items-center justify-between hover:border-[#163020]"
             >
               <div>
-                <div className="text-xs text-[#D96B27] font-bold flex items-center gap-1">
-                  <Store className="w-3.5 h-3.5" /> Direct From Verified Farm
+                <div className="text-xs text-[#D96B27] font-bold flex items-center gap-1.5">
+                  <Store className="w-3.5 h-3.5" />
+                  Direct From Verified Farm
+                  {crop.farm_code && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#EFECE6] text-[#163020] text-[10px] font-extrabold">
+                      {crop.farm_code}
+                    </span>
+                  )}
                 </div>
                 <div className="font-extrabold text-[#163020] text-sm mt-0.5">
                   {crop.farmer_name} — {crop.village}, {crop.taluka}
                 </div>
               </div>
-              <span className="text-xs font-bold text-[#163020]">
+              <span className="text-xs font-bold text-[#163020] shrink-0">
                 Visit Farm →
               </span>
             </Link>
@@ -327,14 +351,19 @@ function CropDetailPage() {
             <div className="flex items-center gap-3">
               <input
                 type="number"
-                min={crop.min_order_kg || 1}
-                max={crop.stock_kg}
+                min={minQty}
+                max={maxQty}
                 value={qty}
-                onChange={(e) => setQty(Number(e.target.value))}
+                onChange={(e) =>
+                  setQty(
+                    Math.max(minQty, Math.min(maxQty || minQty, Number(e.target.value)))
+                  )
+                }
                 className="w-24 min-h-12 px-3 border border-[#D8D2C5] rounded-xl text-sm font-bold text-center bg-white"
               />
               <button
-                disabled={Number(crop.stock_kg) <= 0}
+                type="button"
+                disabled={maxQty <= 0}
                 onClick={() => addToCart(crop, qty)}
                 className="flex-1 min-h-12 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm shadow-xs cursor-pointer disabled:bg-slate-300"
               >
@@ -380,57 +409,141 @@ function CropDetailPage() {
   )
 }
 
-// ---------------- SHAREABLE FARM STOREFRONT (/farm/:farmerName) ----------------
+// ---------------- PROFESSIONAL FARM STOREFRONT (/farm/:farmRef) ----------------
 function FarmStorefrontPage() {
-  const { farmerName } = useParams()
-  const decodedName = decodeURIComponent(farmerName || '')
-  const { crops, userLoc } = useApp()
+  const { farmRef } = useParams()
+  const decodedRef = decodeURIComponent(farmRef || '').trim()
+  const { crops, farms, reviews, userLoc } = useApp()
 
-  const farmCrops = crops
-    .filter(
-      (c) =>
-        c.approval_status === 'Approved' &&
-        c.farmer_name?.toLowerCase() === decodedName.toLowerCase()
+  const farmProfile = useMemo(() => {
+    const q = decodedRef.toLowerCase()
+    return farms.find(
+      (f) =>
+        (f.farm_code || '').toLowerCase() === q ||
+        (f.farm_name || '').toLowerCase() === q
     )
-    .map((c) => ({
-      ...c,
-      distanceKm: getDistanceKm(
-        userLoc.lat,
-        userLoc.lon,
-        c.latitude,
-        c.longitude
-      ),
-    }))
+  }, [farms, decodedRef])
 
-  const first = farmCrops[0]
+  const farmCrops = useMemo(() => {
+    const q = decodedRef.toLowerCase()
+    return crops
+      .filter((c) => {
+        if (c.approval_status !== 'Approved') return false
+        if (farmProfile) {
+          return (
+            c.farmer_id === farmProfile.id ||
+            (c.farm_code &&
+              farmProfile.farm_code &&
+              c.farm_code.toLowerCase() === farmProfile.farm_code.toLowerCase()) ||
+            (c.farmer_name || '').toLowerCase() ===
+              (farmProfile.farm_name || '').toLowerCase()
+          )
+        }
+        return (
+          (c.farm_code || '').toLowerCase() === q ||
+          (c.farmer_name || '').toLowerCase() === q
+        )
+      })
+      .map((c) => ({
+        ...c,
+        distanceKm: getDistanceKm(
+          userLoc.lat,
+          userLoc.lon,
+          c.latitude,
+          c.longitude
+        ),
+      }))
+  }, [crops, farmProfile, decodedRef, userLoc])
+
+  const firstCrop = farmCrops[0]
+  const displayName =
+    farmProfile?.farm_name || firstCrop?.farmer_name || decodedRef
+  const farmCode = farmProfile?.farm_code || firstCrop?.farm_code || null
+  const phone = farmProfile?.phone || firstCrop?.farmer_phone || ''
+  const locationText = [
+    farmProfile?.farm_village || firstCrop?.village,
+    farmProfile?.farm_taluka || firstCrop?.taluka,
+    farmProfile?.farm_district || firstCrop?.district,
+    farmProfile?.farm_state,
+  ]
+    .filter(Boolean)
+    .join(', ')
+
+  const farmCropIds = new Set(farmCrops.map((c) => c.id))
+  const farmReviews = reviews.filter((r) => farmCropIds.has(r.crop_id))
+  const avgRating =
+    farmReviews.length > 0
+      ? (
+          farmReviews.reduce((s, r) => s + Number(r.rating), 0) /
+          farmReviews.length
+        ).toFixed(1)
+      : null
 
   return (
     <div className="space-y-6 pb-20 md:pb-6">
-      <div className="bg-[#163020] text-[#FAF8F5] rounded-3xl p-7 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold uppercase text-[#D96B27]">
-            Verified Agro Setu Farm Storefront
-          </span>
-          <h1 className="font-editorial text-2xl sm:text-3xl font-extrabold mt-1">
-            {decodedName}
+      <div className="bg-[#163020] text-[#FAF8F5] rounded-3xl p-6 sm:p-8 flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-extrabold uppercase tracking-wide text-[#D96B27]">
+              Verified Agro Setu Farm
+            </span>
+            {farmCode && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 text-xs font-extrabold text-[#FAF8F5]">
+                <BadgeCheck className="w-3.5 h-3.5 text-[#D96B27]" />
+                Farm ID: {farmCode}
+              </span>
+            )}
+            {avgRating && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 text-xs font-bold text-[#FAF8F5]">
+                <Star className="w-3 h-3 text-[#D96B27] fill-[#D96B27]" />
+                {avgRating} ({farmReviews.length})
+              </span>
+            )}
+          </div>
+
+          <h1 className="font-editorial text-2xl sm:text-4xl font-extrabold">
+            {displayName}
           </h1>
-          {first && (
-            <p className="text-sm text-[#D8E2DC] mt-1 flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-[#D96B27]" />
-              {first.village}, {first.taluka}, {first.district}
+
+          {locationText && (
+            <p className="text-sm text-[#D8E2DC] flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-[#D96B27] shrink-0" />
+              {locationText}
+            </p>
+          )}
+
+          {farmProfile?.farm_bio && (
+            <p className="text-xs sm:text-sm text-[#D8E2DC]/90 leading-relaxed pt-1">
+              {farmProfile.farm_bio}
             </p>
           )}
         </div>
-        <a
-          href={`https://wa.me/?text=${encodeURIComponent(
-            `Buy fresh farm harvests directly from ${decodedName} on Agro Setu: ${window.location.href}`
-          )}`}
-          target="_blank"
-          rel="noreferrer"
-          className="px-4 py-2.5 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-xs flex items-center gap-1.5"
-        >
-          <Share2 className="w-4 h-4" /> Share Farm Link
-        </a>
+
+        <div className="flex flex-wrap gap-2">
+          {phone && (
+            <a
+              href={`https://wa.me/91${cleanPhone(phone)}?text=${encodeURIComponent(
+                `Namaste ${displayName}! I found your verified farm (${farmCode || 'Agro Setu'}) and would like to inquire about fresh produce.`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="min-h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white font-bold text-xs flex items-center gap-1.5"
+            >
+              <MessageCircle className="w-4 h-4 text-[#D96B27]" />
+              WhatsApp Farm
+            </a>
+          )}
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(
+              `Buy fresh farm harvests directly from ${displayName}${farmCode ? ` (${farmCode})` : ''} on Agro Setu: ${window.location.href}`
+            )}`}
+            target="_blank"
+            rel="noreferrer"
+            className="min-h-10 px-4 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-xs flex items-center gap-1.5"
+          >
+            <Share2 className="w-4 h-4" /> Share Farm
+          </a>
+        </div>
       </div>
 
       {farmCrops.length === 0 ? (
@@ -448,7 +561,7 @@ function FarmStorefrontPage() {
   )
 }
 
-// ---------------- ROLE-LOCKED ADMIN PAGE ----------------
+// ---------------- ADMIN MODERATION CONSOLE (FIX 3: TABS + UNAPPROVE) ----------------
 function AdminPage() {
   const {
     isAdmin,
@@ -463,6 +576,10 @@ function AdminPage() {
     notify,
   } = useApp()
 
+  const [activeTab, setActiveTab] = useState('Pending') // 'Pending' | 'Approved' | 'Rejected'
+  const [adminSearch, setAdminSearch] = useState('')
+  const [busyCropId, setBusyCropId] = useState(null)
+
   if (!isAdmin) {
     return (
       <div className="bg-white rounded-3xl border border-[#E8E3DA] p-10 max-w-lg mx-auto text-center space-y-3 shadow-xs">
@@ -475,8 +592,9 @@ function AdminPage() {
         </p>
         {!sessionUser && (
           <button
+            type="button"
             onClick={() => setShowAuthModal(true)}
-            className="px-5 py-2.5 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white font-bold text-sm cursor-pointer"
+            className="min-h-11 px-5 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white font-bold text-sm cursor-pointer"
           >
             Login as Admin
           </button>
@@ -485,41 +603,85 @@ function AdminPage() {
     )
   }
 
-  const handleDecision = async (crop, status) => {
+  const handleDecision = async (crop, nextStatus) => {
+    setBusyCropId(crop.id)
     const { error } = await supabase
       .from('crops')
-      .update({ approval_status: status })
+      .update({ approval_status: nextStatus })
       .eq('id', crop.id)
+
     if (error) {
+      setBusyCropId(null)
       notify(error.message, 'error')
       return
     }
+
+    const actionLabel =
+      nextStatus === 'Pending'
+        ? 'Unapproved (Moved to Pending)'
+        : nextStatus
+
     await supabase.from('quality_logs').insert([
       {
         crop_id: crop.id,
         verified_by: sessionUser?.email || 'Agro Setu Admin',
-        freshness_rating: status === 'Approved' ? 5 : 2,
-        verification_note: `${status}: ${crop.crop_name} from ${crop.farmer_name} (${crop.village})`,
+        freshness_rating: nextStatus === 'Approved' ? 5 : 2,
+        verification_note: `${actionLabel}: ${crop.crop_name} from ${crop.farmer_name} (${crop.village})`,
       },
     ])
-    notify(`Crop ${status} and audit logged!`)
-    fetchAllData()
+
+    await fetchAllData()
+    setBusyCropId(null)
+    notify(`${crop.crop_name} → ${actionLabel}`)
   }
 
+  const pendingCrops = crops.filter((c) => c.approval_status === 'Pending')
+  const approvedCrops = crops.filter((c) => c.approval_status === 'Approved')
+  const rejectedCrops = crops.filter((c) => c.approval_status === 'Rejected')
+
+  const tabMap = {
+    Pending: pendingCrops,
+    Approved: approvedCrops,
+    Rejected: rejectedCrops,
+  }
+
+  const filteredQueue = (tabMap[activeTab] || []).filter((c) => {
+    const q = adminSearch.trim().toLowerCase()
+    if (!q) return true
+    return (
+      (c.crop_name || '').toLowerCase().includes(q) ||
+      (c.farmer_name || '').toLowerCase().includes(q) ||
+      (c.farm_code || '').toLowerCase().includes(q) ||
+      (c.village || '').toLowerCase().includes(q) ||
+      (c.district || '').toLowerCase().includes(q)
+    )
+  })
+
   const totalRevenue = orders.reduce((s, o) => s + Number(o.total_price || 0), 0)
-  const pendingCount = crops.filter((c) => c.approval_status === 'Pending').length
 
   return (
     <div className="space-y-6 pb-20 md:pb-6">
-      <h1 className="font-editorial text-2xl font-extrabold text-[#163020] flex items-center gap-2">
-        <ShieldCheck className="w-7 h-7 text-[#D96B27]" />
-        {t.adminTitle}
-      </h1>
+      <div className="bg-[#163020] text-[#FAF8F5] rounded-3xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#D96B27]">
+            Quality &amp; Marketplace Moderation
+          </span>
+          <h1 className="font-editorial text-2xl sm:text-4xl font-extrabold mt-1 flex items-center gap-2">
+            <ShieldCheck className="w-7 h-7 text-[#D96B27]" />
+            {t.adminTitle}
+          </h1>
+        </div>
+        <div className="text-xs text-[#D8E2DC]">
+          Approved crops leave Pending immediately • Manage old live items in
+          the Approved tab
+        </div>
+      </div>
 
+      {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: t.totalCrops, value: crops.length },
-          { label: t.pendingApprovals, value: pendingCount },
+          { label: t.pendingApprovals, value: pendingCrops.length },
+          { label: 'Live Approved', value: approvedCrops.length },
           { label: t.totalOrders, value: orders.length },
           { label: t.totalRevenue, value: `₹${totalRevenue}` },
         ].map((k, idx) => (
@@ -537,60 +699,183 @@ function AdminPage() {
         ))}
       </div>
 
-      <div className="bg-white rounded-3xl border border-[#E8E3DA] p-5 space-y-3">
-        <h2 className="font-bold text-[#163020]">Crop Verification Queue</h2>
-        {crops.map((c) => (
-          <div
-            key={c.id}
-            className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA]"
-          >
-            <div className="flex items-center gap-3">
-              {c.image_url ? (
-                <img
-                  src={c.image_url}
-                  alt={c.crop_name}
-                  className="w-12 h-12 rounded-xl object-cover border border-[#E8E3DA]"
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-xl bg-[#EFECE6] flex items-center justify-center text-xl">
-                  🌱
-                </div>
-              )}
-              <div>
-                <div className="font-bold text-[#163020] text-sm">
-                  {getLocalizedCropName(c, lang)}{' '}
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-[#EFECE6] text-[#163020] ml-1">
-                    {c.approval_status}
-                  </span>
-                </div>
-                <div className="text-xs text-[#526056]">
-                  {c.farmer_name} • {c.village} • ₹{c.price_per_kg}/kg
-                </div>
-              </div>
-            </div>
-            <div className="flex gap-2">
+      {/* Tabbed Crop Moderation Queue */}
+      <div className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'Pending', label: `Pending Review (${pendingCrops.length})` },
+              { id: 'Approved', label: `Approved / Live (${approvedCrops.length})` },
+              { id: 'Rejected', label: `Rejected (${rejectedCrops.length})` },
+            ].map((tab) => (
               <button
-                onClick={() => handleDecision(c, 'Approved')}
-                className="px-3 py-1.5 rounded-lg bg-[#163020] text-white text-xs font-bold cursor-pointer"
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-10 px-4 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                  activeTab === tab.id
+                    ? 'bg-[#163020] text-white'
+                    : 'bg-[#EFECE6] text-[#526056] hover:text-[#163020]'
+                }`}
               >
-                {t.approve}
+                {tab.label}
               </button>
-              <button
-                onClick={() => handleDecision(c, 'Rejected')}
-                className="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 text-xs font-bold cursor-pointer"
-              >
-                {t.reject}
-              </button>
-            </div>
+            ))}
           </div>
-        ))}
+
+          <div className="relative w-full md:w-72">
+            <Search className="w-4 h-4 text-[#526056] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={adminSearch}
+              onChange={(e) => setAdminSearch(e.target.value)}
+              placeholder="Filter crop, farmer, Farm ID..."
+              className="w-full min-h-10 pl-9 pr-3 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA] text-xs text-[#163020] outline-none focus:border-[#163020]"
+            />
+          </div>
+        </div>
+
+        {filteredQueue.length === 0 ? (
+          <div className="p-8 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] text-center text-sm text-[#526056]">
+            {activeTab === 'Pending'
+              ? 'All caught up! No pending crops waiting for review.'
+              : `No ${activeTab.toLowerCase()} crops match your search.`}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredQueue.map((c) => {
+              const busy = busyCropId === c.id
+              return (
+                <div
+                  key={c.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {c.image_url ? (
+                      <img
+                        src={c.image_url}
+                        alt={c.crop_name}
+                        className="w-12 h-12 rounded-xl object-cover border border-[#E8E3DA] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl bg-[#EFECE6] flex items-center justify-center text-xl shrink-0">
+                        🌱
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#163020] text-sm flex flex-wrap items-center gap-1.5">
+                        <span>{getLocalizedCropName(c, lang)}</span>
+                        {c.farm_code && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#EFECE6] text-[#163020] font-extrabold">
+                            {c.farm_code}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#526056]">
+                        {c.farmer_name} • {c.village}, {c.taluka} •{' '}
+                        <strong className="text-[#163020]">
+                          ₹{c.price_per_kg}/kg
+                        </strong>{' '}
+                        • Stock: {c.stock_kg} kg
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {activeTab === 'Pending' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDecision(c, 'Approved')}
+                          className="min-h-9 px-3.5 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {busy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          {busy ? 'Saving...' : t.approve}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDecision(c, 'Rejected')}
+                          className="min-h-9 px-3.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          {t.reject}
+                        </button>
+                      </>
+                    )}
+
+                    {activeTab === 'Approved' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDecision(c, 'Pending')}
+                          className="min-h-9 px-3.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {busy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          )}
+                          Unapprove
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDecision(c, 'Rejected')}
+                          className="min-h-9 px-3.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          Remove / Reject
+                        </button>
+                      </>
+                    )}
+
+                    {activeTab === 'Rejected' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDecision(c, 'Approved')}
+                          className="min-h-9 px-3.5 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {busy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          Approve Live
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDecision(c, 'Pending')}
+                          className="min-h-9 px-3.5 rounded-xl bg-[#EFECE6] hover:bg-[#E8E3DA] text-[#163020] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Move to Pending
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
 
-      <div className="bg-white rounded-3xl border border-[#E8E3DA] p-5">
+      {/* Audit Trail */}
+      <div className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6">
         <h2 className="font-bold text-[#163020] mb-3">
           {t.qualityLogsTitle} ({qualityLogs.length})
         </h2>
-        <div className="space-y-2">
+        <div className="space-y-2 max-h-72 overflow-y-auto">
           {qualityLogs.map((log) => (
             <div
               key={log.id}
@@ -637,7 +922,7 @@ function AppShell() {
           <Route path="/market" element={<MarketPage />} />
           <Route path="/bulk" element={<BulkTradePage />} />
           <Route path="/crop/:id" element={<CropDetailPage />} />
-          <Route path="/farm/:farmerName" element={<FarmStorefrontPage />} />
+          <Route path="/farm/:farmRef" element={<FarmStorefrontPage />} />
           <Route path="/farmer" element={<FarmerDashboard />} />
           <Route path="/orders" element={<OrdersPage />} />
           <Route path="/admin" element={<AdminPage />} />
@@ -648,7 +933,7 @@ function AppShell() {
         <div className="max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[#526056]">
           <div>
             <strong className="text-[#163020]">Agro Setu</strong> — Direct
-            Farm-to-Home & Bulk Trade Marketplace
+            Farm-to-Home &amp; Bulk Trade Marketplace
           </div>
           <div>
             Developed by Rajveersinh Parmar • BCA (Hons.) Semester 6 • AMPICS,

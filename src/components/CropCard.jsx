@@ -11,6 +11,7 @@ import {
   Share2,
   Star,
   Leaf,
+  BadgeCheck,
 } from 'lucide-react'
 
 const CATEGORY_STYLE = {
@@ -43,6 +44,7 @@ export default function CropCard({ crop }) {
         ).toFixed(1)
       : null
 
+  const farmUrl = `/farm/${crop.farm_code || encodeURIComponent(crop.farmer_name)}`
   const shareUrl = `${window.location.origin}/crop/${crop.id}`
   const whatsappShare = `https://wa.me/?text=${encodeURIComponent(
     `Fresh ${crop.crop_name} directly from ${crop.farmer_name}'s farm in ${crop.village} at ₹${price}/kg on Agro Setu! Order here: ${shareUrl}`
@@ -130,16 +132,24 @@ export default function CropCard({ crop }) {
           </p>
         )}
 
-        {/* Farm Info */}
+        {/* Farm Info with Permanent Farm ID */}
         <div className="mt-3.5 pt-3.5 border-t border-[#E8E3DA] text-xs text-[#526056] space-y-1.5">
           <Link
-            to={`/farm/${encodeURIComponent(crop.farmer_name)}`}
-            className="flex items-center gap-1.5 hover:text-[#163020]"
+            to={farmUrl}
+            className="flex items-center justify-between gap-2 hover:text-[#163020] group"
           >
-            <User className="w-3.5 h-3.5 text-[#D96B27] shrink-0" />
-            <span className="font-bold text-[#163020] underline-offset-2 hover:underline truncate">
-              {crop.farmer_name}
+            <span className="flex items-center gap-1.5 min-w-0">
+              <User className="w-3.5 h-3.5 text-[#D96B27] shrink-0" />
+              <span className="font-bold text-[#163020] underline-offset-2 group-hover:underline truncate">
+                {crop.farmer_name}
+              </span>
             </span>
+            {crop.farm_code && (
+              <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EFECE6] text-[#163020] text-[10px] font-extrabold">
+                <BadgeCheck className="w-3 h-3 text-[#D96B27]" />
+                {crop.farm_code}
+              </span>
+            )}
           </Link>
           <div className="flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 text-[#526056] shrink-0" />
@@ -150,7 +160,8 @@ export default function CropCard({ crop }) {
           <div className="flex items-center gap-1.5">
             <Package className="w-3.5 h-3.5 text-[#526056] shrink-0" />
             <span>
-              {t.stock}: <strong className="text-[#163020]">{crop.stock_kg} kg</strong>
+              {t.stock}:{' '}
+              <strong className="text-[#163020]">{crop.stock_kg} kg</strong>
             </span>
           </div>
         </div>
