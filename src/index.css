@@ -1,36 +1,99 @@
 @import "tailwindcss";
 
-:root {
-  --bg-paper: #FAF8F5;
-  --bg-card: #FFFFFF;
-  --ink-forest: #163020;
-  --ink-muted: #526056;
-  --border-sand: #E8E3DA;
-  --accent-terracotta: #D96B27;
-  --accent-bulk: #1E3A5F;
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg-paper: #FAF8F5;
+    --bg-stone: #EFECE6;
+    --border-paper: #E8E3DA;
+    --ink-forest: #163020;
+    --ink-muted: #526056;
+    --accent-terracotta: #D96B27;
+    --accent-navy: #1E3A5F;
+  }
+
+  html {
+    background-color: #FAF8F5;
+    color: #163020;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont,
+      'Segoe UI', Roboto, sans-serif;
+    scrollbar-gutter: stable;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: #FAF8F5;
+    color: #163020;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Keep native form controls identical in Chrome, Edge, Safari, and Mobile */
+  input,
+  select,
+  textarea,
+  button {
+    font-family: inherit;
+    color-scheme: light;
+  }
+
+  select option {
+    background-color: #ffffff;
+    color: #163020;
+  }
+
+  /* Prevent iOS/Mobile Chrome zoom when tapping inputs */
+  @media (max-width: 768px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
 }
 
-html,
-body {
-  background-color: var(--bg-paper);
-  color: var(--ink-forest);
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  -webkit-tap-highlight-color: transparent;
-}
-
-h1,
-h2,
-h3,
 .font-editorial {
-  font-family: 'Fraunces', Georgia, serif;
-  letter-spacing: -0.02em;
+  font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.015em;
 }
 
-/* Hide horizontal scrollbar on category pills */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
+/* Cross-browser hidden scrollbar for horizontal category pills */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Safe bottom spacing for mobile Chrome / iOS bottom navigation */
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Subtle uniform scrollbar for desktop Chrome & Edge */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #FAF8F5;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D8D2C5;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #526056;
 }

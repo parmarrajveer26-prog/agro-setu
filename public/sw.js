@@ -1,11 +1,42 @@
+const CACHE_NAME = 'agro-setu-v3'
+
 self.addEventListener('install', () => {
   self.skipWaiting()
 })
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim())
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
+      )
+      .then(() => self.clients.claim())
+  )
 })
 
-self.addEventListener('fetch', () => {
-  // Network-first passthrough keeps live Supabase data fresh while enabling PWA installation
+self.addEventListener('fetch', (event) => {
+  const { request } = event
+
+  // Never intercept POST/PUT/DELETE or third-party APIs (Supabase, Maps, Auth)
+  if (request.method !== 'GET') return
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin) return
+
+  // Network-first: always pull fresh code from Vercel, fallback to cache offline
+  event.respondWith(
+    fetch(request)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const copy = response.clone()
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+        }
+        return response
+      })
+      .catch(() => caches.match(request))
+  )
 })

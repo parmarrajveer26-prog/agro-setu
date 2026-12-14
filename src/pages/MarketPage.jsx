@@ -13,7 +13,14 @@ import {
   Loader2,
 } from 'lucide-react'
 
-const MARKET_CATEGORIES = ['All', 'Vegetables', 'Fruits', 'Grains', 'Spices', 'Dairy']
+const MARKET_CATEGORIES = [
+  'All',
+  'Vegetables',
+  'Fruits',
+  'Grains',
+  'Spices',
+  'Dairy',
+]
 
 export default function MarketPage() {
   const { t, crops, userLoc, setUserLoc, dataLoading, notify } = useApp()
@@ -21,7 +28,7 @@ export default function MarketPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('All')
   const [maxDistance, setMaxDistance] = useState(500)
-  const [viewMode, setViewMode] = useState('grid') // 'grid' | 'map'
+  const [viewMode, setViewMode] = useState('grid')
   const [locating, setLocating] = useState(false)
 
   // Worldwide OpenStreetMap City / Village Search
@@ -162,7 +169,7 @@ export default function MarketPage() {
             <select
               onChange={(e) => setUserLoc(AREA_COORDS[e.target.value])}
               defaultValue="Chuda"
-              className="min-h-10 px-3 rounded-xl bg-[#FAF8F5] text-[#163020] text-xs font-bold outline-none"
+              className="min-h-10 px-3 rounded-xl bg-[#FAF8F5] text-[#163020] border border-[#E8E3DA] text-xs font-bold outline-none cursor-pointer"
             >
               {Object.entries(AREA_COORDS).map(([key, area]) => (
                 <option key={key} value={key}>
@@ -174,13 +181,13 @@ export default function MarketPage() {
             <select
               value={maxDistance}
               onChange={(e) => setMaxDistance(Number(e.target.value))}
-              className="min-h-10 px-3 rounded-xl bg-white/10 text-[#FAF8F5] border border-white/20 text-xs font-bold outline-none"
+              className="min-h-10 px-3 rounded-xl bg-[#FAF8F5] text-[#163020] border border-[#E8E3DA] text-xs font-bold outline-none cursor-pointer"
             >
-              <option value={15} className="text-[#163020]">Within 15 km</option>
-              <option value={35} className="text-[#163020]">Within 35 km</option>
-              <option value={75} className="text-[#163020]">Within 75 km</option>
-              <option value={200} className="text-[#163020]">Within 200 km</option>
-              <option value={500} className="text-[#163020]">All Distances</option>
+              <option value={15}>Within 15 km</option>
+              <option value={35}>Within 35 km</option>
+              <option value={75}>Within 75 km</option>
+              <option value={200}>Within 200 km</option>
+              <option value={500}>All Distances</option>
             </select>
           </div>
         </div>
@@ -195,7 +202,7 @@ export default function MarketPage() {
                 value={placeInput}
                 onChange={(e) => setPlaceInput(e.target.value)}
                 placeholder="Type any village, town, or city anywhere (e.g., Rajkot, Ahmedabad, Austin)..."
-                className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-white/10 border border-white/20 text-white placeholder-[#D8E2DC]/70 text-xs outline-none focus:border-[#D96B27]"
+                className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-white/10 border border-white/25 text-white placeholder-[#D8E2DC]/75 text-xs outline-none focus:border-[#D96B27]"
               />
             </div>
             <button

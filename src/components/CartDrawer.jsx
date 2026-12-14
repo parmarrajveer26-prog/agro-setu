@@ -121,10 +121,10 @@ export default function CartDrawer() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#163020]/50 backdrop-blur-xs flex justify-end">
-      <div className="bg-[#FAF8F5] w-full max-w-md h-full flex flex-col shadow-2xl border-l border-[#E8E3DA]">
+    <div className="fixed inset-0 z-50 h-[100dvh] bg-[#163020]/50 backdrop-blur-xs flex justify-end">
+      <div className="bg-[#FAF8F5] w-full max-w-md h-[100dvh] max-h-[100dvh] flex flex-col shadow-2xl border-l border-[#E8E3DA]">
         {/* Header */}
-        <div className="px-5 py-4 bg-white border-b border-[#E8E3DA] flex items-center justify-between">
+        <div className="px-5 py-4 bg-white border-b border-[#E8E3DA] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <span className="w-9 h-9 rounded-xl bg-[#EFECE6] text-[#163020] flex items-center justify-center">
               <ShoppingBag className="w-4 h-4 text-[#D96B27]" />
@@ -151,7 +151,7 @@ export default function CartDrawer() {
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-4">
           {lastOrderSummary ? (
             <div className="bg-white border border-[#E8E3DA] rounded-3xl p-6 text-center space-y-3.5 shadow-xs">
               <CheckCircle className="w-12 h-12 text-[#163020] mx-auto" />
@@ -411,7 +411,7 @@ export default function CartDrawer() {
 
         {/* Footer Totals */}
         {cart.length > 0 && !lastOrderSummary && (
-          <div className="p-5 border-t border-[#E8E3DA] bg-white space-y-3">
+          <div className="p-5 pb-safe border-t border-[#E8E3DA] bg-white space-y-3 shrink-0">
             <div className="text-xs space-y-1.5 text-[#526056]">
               <div className="flex justify-between">
                 <span>100% Direct to Farmer</span>
