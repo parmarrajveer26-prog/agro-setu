@@ -13,6 +13,8 @@ import {
   MessageCircle,
   Loader2,
   X,
+  ShoppingBag,
+  Check,
 } from 'lucide-react'
 
 const STATUS_STYLE = {
@@ -46,6 +48,7 @@ export default function BulkTradePage() {
 
   const [myOffers, setMyOffers] = useState([])
   const [loadingOffers, setLoadingOffers] = useState(false)
+  const [actingOfferId, setActingOfferId] = useState(null)
 
   useEffect(() => {
     if (profile) {
@@ -164,6 +167,66 @@ export default function BulkTradePage() {
     fetchMyOffers()
   }
 
+  // Buyer accepts farmer's counter-offer (or checks out an already-accepted offer)
+  const handleCheckoutOffer = async (offer) => {
+    const matchedCrop = crops.find((c) => c.id === offer.crop_id)
+    if (!matchedCrop) {
+      notify('This harvest listing is no longer available.', 'error')
+      return
+    }
+    if (Number(matchedCrop.stock_kg) <= 0) {
+      notify('This harvest is currently out of stock.', 'error')
+      return
+    }
+
+    const finalPrice =
+      offer.status === 'Countered' && offer.counter_price_per_kg
+        ? Number(offer.counter_price_per_kg)
+        : Number(offer.offered_price_per_kg)
+    const qty = Math.min(Number(matchedCrop.stock_kg), Number(offer.quantity_kg))
+
+    if (offer.status === 'Countered') {
+      setActingOfferId(offer.id)
+      const { error } = await supabase
+        .from('bulk_offers')
+        .update({
+          status: 'Accepted',
+          offered_price_per_kg: finalPrice,
+          total_offer_amount: qty * finalPrice,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', offer.id)
+
+      setActingOfferId(null)
+      if (error) {
+        notify('Could not confirm counter offer: ' + error.message, 'error')
+        return
+      }
+      await fetchMyOffers()
+    }
+
+    addToCart({ ...matchedCrop, price_per_kg: finalPrice }, qty)
+  }
+
+  const handleDeclineCounter = async (offer) => {
+    setActingOfferId(offer.id)
+    const { error } = await supabase
+      .from('bulk_offers')
+      .update({
+        status: 'Declined',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', offer.id)
+
+    setActingOfferId(null)
+    if (error) {
+      notify('Could not decline counter offer: ' + error.message, 'error')
+      return
+    }
+    notify('Counter offer declined.')
+    fetchMyOffers()
+  }
+
   return (
     <div className="space-y-6 pb-20 md:pb-6">
       {/* Bulk Trade Header */}
@@ -222,7 +285,10 @@ export default function BulkTradePage() {
             >
               <div>
                 {lot.image_url && (
-                  <Link to={`/crop/${lot.id}`} className="block h-36 overflow-hidden">
+                  <Link
+                    to={`/crop/${lot.id}`}
+                    className="block h-36 overflow-hidden"
+                  >
                     <img
                       src={lot.image_url}
                       alt={lot.crop_name}
@@ -274,7 +340,9 @@ export default function BulkTradePage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-[11px] text-[#526056]">Available Lot</div>
+                      <div className="text-[11px] text-[#526056]">
+                        Available Lot
+                      </div>
                       <div className="text-sm font-extrabold text-[#163020] flex items-center gap-1 justify-end">
                         <Package className="w-3.5 h-3.5 text-[#1E3A5F]" />
                         {lot.stock_kg} kg
@@ -333,59 +401,106 @@ export default function BulkTradePage() {
             </p>
           ) : (
             <div className="space-y-3">
-              {myOffers.map((offer) => (
-                <div
-                  key={offer.id}
-                  className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-sm text-[#163020]">
-                        {offer.crop_name} — {offer.quantity_kg} kg @ ₹
-                        {offer.offered_price_per_kg}/kg
-                      </span>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-                          STATUS_STYLE[offer.status] || 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {offer.status}
-                      </span>
-                    </div>
-                    <div className="text-xs text-[#526056]">
-                      Farm: <strong>{offer.farmer_name}</strong> • Total Bid:{' '}
-                      <strong className="text-[#1E3A5F]">
-                        ₹{offer.total_offer_amount}
-                      </strong>
-                    </div>
-                    {offer.status === 'Countered' && offer.counter_price_per_kg && (
-                      <div className="text-xs font-bold text-[#1E3A5F] mt-1">
-                        Farmer Counter Offer: ₹{offer.counter_price_per_kg}/kg
-                        {offer.farmer_note ? ` — "${offer.farmer_note}"` : ''}
-                      </div>
-                    )}
-                    {offer.farmer_note && offer.status !== 'Countered' && (
-                      <div className="text-xs text-[#526056] italic">
-                        Farmer note: "{offer.farmer_note}"
-                      </div>
-                    )}
-                  </div>
+              {myOffers.map((offer) => {
+                const busy = actingOfferId === offer.id
+                const counterTotal = offer.counter_price_per_kg
+                  ? Number(offer.quantity_kg) * Number(offer.counter_price_per_kg)
+                  : null
 
-                  {offer.farmer_phone && (
-                    <a
-                      href={`https://wa.me/91${offer.farmer_phone.replace(/\D/g, '')}?text=${encodeURIComponent(
-                        `Namaste ${offer.farmer_name}! Following up on my Agro Setu bulk offer for ${offer.crop_name} (${offer.quantity_kg} kg @ ₹${offer.offered_price_per_kg}/kg).`
-                      )}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-3.5 py-2 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      WhatsApp Farm
-                    </a>
-                  )}
-                </div>
-              ))}
+                return (
+                  <div
+                    key={offer.id}
+                    className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-sm text-[#163020]">
+                          {offer.crop_name} — {offer.quantity_kg} kg @ ₹
+                          {offer.offered_price_per_kg}/kg
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                            STATUS_STYLE[offer.status] ||
+                            'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {offer.status}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[#526056]">
+                        Farm: <strong>{offer.farmer_name}</strong> • Total Bid:{' '}
+                        <strong className="text-[#1E3A5F]">
+                          ₹{offer.total_offer_amount}
+                        </strong>
+                      </div>
+                      {offer.status === 'Countered' &&
+                        offer.counter_price_per_kg && (
+                          <div className="text-xs font-bold text-[#1E3A5F] mt-1">
+                            Farmer Counter Offer: ₹{offer.counter_price_per_kg}
+                            /kg (₹{counterTotal} total)
+                            {offer.farmer_note ? ` — "${offer.farmer_note}"` : ''}
+                          </div>
+                        )}
+                      {offer.farmer_note && offer.status !== 'Countered' && (
+                        <div className="text-xs text-[#526056] italic">
+                          Farmer note: "{offer.farmer_note}"
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {offer.status === 'Countered' &&
+                        offer.counter_price_per_kg && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleCheckoutOffer(offer)}
+                              className="min-h-10 px-3.5 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Accept ₹{offer.counter_price_per_kg}/kg & Checkout
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleDeclineCounter(offer)}
+                              className="min-h-10 px-3 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold cursor-pointer disabled:opacity-60"
+                            >
+                              Decline
+                            </button>
+                          </>
+                        )}
+
+                      {offer.status === 'Accepted' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleCheckoutOffer(offer)}
+                          className="min-h-10 px-3.5 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5" />
+                          Checkout @ ₹{offer.offered_price_per_kg}/kg
+                        </button>
+                      )}
+
+                      {offer.farmer_phone && (
+                        <a
+                          href={`https://wa.me/91${offer.farmer_phone.replace(/\D/g, '')}?text=${encodeURIComponent(
+                            `Namaste ${offer.farmer_name}! Following up on my Agro Setu bulk offer for ${offer.crop_name} (${offer.quantity_kg} kg @ ₹${offer.offered_price_per_kg}/kg).`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="min-h-10 px-3.5 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold flex items-center gap-1.5"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          WhatsApp Farm
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )}
         </section>
@@ -414,8 +529,9 @@ export default function BulkTradePage() {
                 Offer for {offerCrop.crop_name}
               </h3>
               <p className="text-xs text-[#526056]">
-                Farm: <strong>{offerCrop.farmer_name}</strong> ({offerCrop.village}) •
-                Available: <strong>{offerCrop.stock_kg} kg</strong>
+                Farm: <strong>{offerCrop.farmer_name}</strong> (
+                {offerCrop.village}) • Available:{' '}
+                <strong>{offerCrop.stock_kg} kg</strong>
               </p>
             </div>
 
@@ -450,7 +566,9 @@ export default function BulkTradePage() {
             </div>
 
             <div className="p-3 rounded-xl bg-white border border-[#E8E3DA] flex items-center justify-between text-xs">
-              <span className="text-[#526056] font-semibold">Total Bid Value</span>
+              <span className="text-[#526056] font-semibold">
+                Total Bid Value
+              </span>
               <span className="text-base font-extrabold text-[#1E3A5F]">
                 ₹{Number(offerQty || 0) * Number(offerPrice || 0)}
               </span>

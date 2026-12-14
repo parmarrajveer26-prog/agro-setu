@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { X } from 'lucide-react'
+import { X, Sprout } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { supabase } from '../supabaseClient'
 
@@ -28,32 +28,36 @@ export default function AuthModal() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="relative w-full max-w-md bg-white rounded-3xl border border-slate-200 p-7 shadow-2xl text-center">
+    <div className="fixed inset-0 z-50 bg-[#163020]/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="relative w-full max-w-md bg-[#FAF8F5] rounded-3xl border border-[#E8E3DA] p-7 shadow-2xl text-center">
         <button
           type="button"
           onClick={() => setShowAuthModal(false)}
-          className="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+          className="absolute top-4 right-4 p-2 rounded-xl text-[#526056] hover:bg-[#EFECE6] hover:text-[#163020] cursor-pointer"
           aria-label="Close login modal"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <h2 className="text-2xl font-extrabold text-slate-900">
+        <div className="w-12 h-12 rounded-2xl bg-[#163020] text-[#FAF8F5] flex items-center justify-center mx-auto mb-4">
+          <Sprout className="w-6 h-6 text-[#D96B27]" />
+        </div>
+
+        <h2 className="font-editorial text-2xl font-extrabold text-[#163020]">
           Welcome to Agro Setu
         </h2>
-        <p className="text-sm text-slate-600 mt-2 mb-6">
-          Sign in once with Google. You will stay logged in automatically on this
-          device.
+        <p className="text-sm text-[#526056] mt-2 mb-6">
+          Sign in once with Google. You will stay logged in automatically on
+          this device.
         </p>
 
         <button
           type="button"
           onClick={handleGoogleLogin}
           disabled={loading}
-          className="w-full min-h-12 px-5 py-3 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-base flex items-center justify-center gap-3 shadow cursor-pointer disabled:opacity-60"
+          className="w-full min-h-12 px-5 py-3 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white font-bold text-sm sm:text-base flex items-center justify-center gap-3 shadow-xs cursor-pointer disabled:opacity-60"
         >
-          <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center">
+          <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shrink-0">
             <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
               <path
                 fill="#EA4335"
@@ -77,7 +81,7 @@ export default function AuthModal() {
         </button>
 
         {error && (
-          <p className="text-xs text-rose-600 font-medium mt-4">{error}</p>
+          <p className="text-xs text-rose-600 font-semibold mt-4">{error}</p>
         )}
       </div>
     </div>

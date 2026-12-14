@@ -10,6 +10,7 @@ import {
   Lock,
   Search,
   Award,
+  ShoppingBag,
 } from 'lucide-react'
 
 const ORDER_STEPS = [
@@ -39,20 +40,23 @@ export default function OrdersPage() {
 
   if (!sessionUser) {
     return (
-      <div className="bg-white rounded-3xl border border-slate-200 p-10 max-w-lg mx-auto text-center space-y-3 shadow-xs">
-        <Lock className="w-10 h-10 text-emerald-700 mx-auto" />
-        <h2 className="text-xl font-extrabold text-slate-900">
-          Login to Track Your Orders
+      <div className="bg-white rounded-3xl border border-[#E8E3DA] p-10 max-w-lg mx-auto text-center space-y-3 shadow-xs">
+        <div className="w-12 h-12 rounded-2xl bg-[#EFECE6] text-[#163020] flex items-center justify-center mx-auto">
+          <Lock className="w-6 h-6" />
+        </div>
+        <h2 className="font-editorial text-2xl font-extrabold text-[#163020]">
+          Sign In to Track Your Orders
         </h2>
-        <p className="text-sm text-slate-600">
-          Your order history, invoices, and verified reviews are securely linked
-          to your account.
+        <p className="text-sm text-[#526056]">
+          Your order history, printable farm invoices, and verified reviews are
+          securely linked to your account.
         </p>
         <button
+          type="button"
           onClick={() => setShowAuthModal(true)}
-          className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm cursor-pointer"
+          className="min-h-11 px-6 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white font-bold text-sm cursor-pointer"
         >
-          Login / Create Account
+          Sign In with Google
         </button>
       </div>
     )
@@ -77,76 +81,79 @@ export default function OrdersPage() {
         <head>
           <title>Agro Setu Invoice - ${order.id.slice(0, 8).toUpperCase()}</title>
           <style>
-            body { font-family: Arial, sans-serif; padding: 32px; color: #0f172a; }
-            .header { display: flex; justify-content: space-between; border-bottom: 2px solid #059669; padding-bottom: 16px; }
-            .brand { font-size: 24px; font-weight: 800; color: #047857; }
-            .muted { color: #64748b; font-size: 12px; }
+            body { font-family: 'Plus Jakarta Sans', Arial, sans-serif; padding: 32px; color: #163020; background: #FAF8F5; }
+            .sheet { background: #ffffff; border: 1px solid #E8E3DA; border-radius: 16px; padding: 28px; }
+            .header { display: flex; justify-content: space-between; border-bottom: 2px solid #163020; padding-bottom: 16px; }
+            .brand { font-size: 24px; font-weight: 800; color: #163020; }
+            .muted { color: #526056; font-size: 12px; }
             .grid { display: flex; justify-content: space-between; margin-top: 24px; font-size: 13px; }
             table { width: 100%; border-collapse: collapse; margin-top: 24px; font-size: 13px; }
-            th, td { border-bottom: 1px solid #e2e8f0; padding: 10px; text-align: left; }
-            th { background: #f8fafc; }
+            th, td { border-bottom: 1px solid #E8E3DA; padding: 10px; text-align: left; }
+            th { background: #FAF8F5; color: #526056; }
             .right { text-align: right; }
             .totals { margin-top: 18px; width: 280px; margin-left: auto; font-size: 13px; }
             .totals div { display: flex; justify-content: space-between; padding: 5px 0; }
-            .grand { font-size: 18px; font-weight: 800; color: #047857; border-top: 2px solid #0f172a; padding-top: 8px; margin-top: 6px; }
-            .footer { margin-top: 40px; font-size: 11px; color: #64748b; text-align: center; border-top: 1px dashed #cbd5e1; padding-top: 12px; }
+            .grand { font-size: 18px; font-weight: 800; color: #D96B27; border-top: 2px solid #163020; padding-top: 8px; margin-top: 6px; }
+            .footer { margin-top: 36px; font-size: 11px; color: #526056; text-align: center; border-top: 1px dashed #D8D2C5; padding-top: 12px; }
           </style>
         </head>
         <body>
-          <div class="header">
-            <div>
-              <div class="brand">Agro Setu</div>
-              <div class="muted">Direct Farm-to-Consumer Agricultural Marketplace</div>
+          <div class="sheet">
+            <div class="header">
+              <div>
+                <div class="brand">Agro Setu</div>
+                <div class="muted">Direct Farm-to-Home & Bulk Trade Marketplace</div>
+              </div>
+              <div style="text-align:right">
+                <div style="font-weight:700; color:#D96B27;">FARM DIRECT INVOICE</div>
+                <div class="muted">Invoice #: AS-${order.id.slice(0, 8).toUpperCase()}</div>
+                <div class="muted">Date: ${new Date(order.order_date).toLocaleString()}</div>
+              </div>
             </div>
-            <div style="text-align:right">
-              <div style="font-weight:700;">FARM DIRECT INVOICE</div>
-              <div class="muted">Invoice #: AS-${order.id.slice(0, 8).toUpperCase()}</div>
-              <div class="muted">Date: ${new Date(order.order_date).toLocaleString()}</div>
+
+            <div class="grid">
+              <div>
+                <strong>Billed To (Buyer):</strong><br/>
+                ${order.consumer_name}<br/>
+                Phone: ${order.consumer_phone}<br/>
+                ${order.delivery_address}
+              </div>
+              <div style="text-align:right">
+                <strong>Supplied Directly By (Farm):</strong><br/>
+                ${order.farmer_name}<br/>
+                Fulfillment: ${order.fulfillment_type || 'Scheduled Delivery'}<br/>
+                Payment: ${order.payment_mode}
+              </div>
             </div>
-          </div>
 
-          <div class="grid">
-            <div>
-              <strong>Billed To (Consumer):</strong><br/>
-              ${order.consumer_name}<br/>
-              Phone: ${order.consumer_phone}<br/>
-              ${order.delivery_address}
+            <table>
+              <thead>
+                <tr>
+                  <th>Crop Harvest</th>
+                  <th class="right">Quantity</th>
+                  <th class="right">Direct Farm Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>${order.crop_name}</td>
+                  <td class="right">${order.quantity_kg} kg</td>
+                  <td class="right">₹${farmSubtotal}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="totals">
+              <div><span>100% Direct to Farmer</span><span>₹${farmSubtotal}</span></div>
+              <div><span>Platform Fee (5%)</span><span>₹${pFee}</span></div>
+              <div><span>Delivery Fee</span><span>${dFee === 0 ? 'FREE' : '₹' + dFee}</span></div>
+              <div class="grand"><span>Total Payable</span><span>₹${total}</span></div>
             </div>
-            <div style="text-align:right">
-              <strong>Supplied Directly By (Farm):</strong><br/>
-              ${order.farmer_name}<br/>
-              Fulfillment: ${order.fulfillment_type || 'Scheduled Delivery'}<br/>
-              Payment: ${order.payment_mode}
+
+            <div class="footer">
+              Thank you for buying directly from local farmers via Agro Setu.<br/>
+              Status: ${order.order_status}
             </div>
-          </div>
-
-          <table>
-            <thead>
-              <tr>
-                <th>Crop Harvest</th>
-                <th class="right">Quantity</th>
-                <th class="right">Direct Farm Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>${order.crop_name}</td>
-                <td class="right">${order.quantity_kg} kg</td>
-                <td class="right">₹${farmSubtotal}</td>
-              </tr>
-            </tbody>
-          </table>
-
-          <div class="totals">
-            <div><span>100% Direct to Farmer</span><span>₹${farmSubtotal}</span></div>
-            <div><span>Platform Fee (5%)</span><span>₹${pFee}</span></div>
-            <div><span>Delivery Fee</span><span>${dFee === 0 ? 'FREE' : '₹' + dFee}</span></div>
-            <div class="grand"><span>Total Payable</span><span>₹${total}</span></div>
-          </div>
-
-          <div class="footer">
-            Thank you for buying directly from local farmers via Agro Setu.<br/>
-            Status: ${order.order_status}
           </div>
           <script>window.onload = () => window.print();</script>
         </body>
@@ -166,7 +173,8 @@ export default function OrdersPage() {
         consumer_id: sessionUser.id,
         consumer_name: profile?.full_name || order.consumer_name,
         rating: Number(rating),
-        comment: comment.trim() || 'Fresh harvest delivered directly from farm!',
+        comment:
+          comment.trim() || 'Fresh harvest delivered directly from farm!',
       },
     ])
 
@@ -194,36 +202,46 @@ export default function OrdersPage() {
   })
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6 pb-20 md:pb-6">
+      {/* Header Banner */}
+      <section className="bg-[#163020] text-[#FAF8F5] rounded-3xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#D96B27]">
+            Direct Farm Dispatch Tracker
+          </span>
+          <h1 className="font-editorial text-2xl sm:text-4xl font-extrabold mt-1">
             {t.ordersTitle}
           </h1>
-          <p className="text-sm text-slate-600">{t.ordersSub}</p>
+          <p className="text-xs sm:text-sm text-[#D8E2DC] mt-1">
+            {t.ordersSub}
+          </p>
         </div>
         <button
+          type="button"
           onClick={fetchAllData}
-          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          className="min-h-10 px-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" /> Refresh
         </button>
-      </div>
+      </section>
 
+      {/* Search Bar */}
       <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <Search className="w-4 h-4 text-[#526056] absolute left-3.5 top-1/2 -translate-y-1/2" />
         <input
           type="text"
           value={orderSearch}
           onChange={(e) => setOrderSearch(e.target.value)}
           placeholder="Search crop, farmer, or status..."
-          className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none"
+          className="w-full min-h-11 pl-10 pr-4 bg-white border border-[#E8E3DA] rounded-xl text-sm text-[#163020] outline-none focus:border-[#163020]"
         />
       </div>
 
+      {/* Orders List */}
       {filteredOrders.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500">
-          {t.noOrders}
+        <div className="bg-white rounded-3xl border border-[#E8E3DA] p-12 text-center space-y-2">
+          <ShoppingBag className="w-9 h-9 text-[#D8D2C5] mx-auto" />
+          <p className="text-sm font-bold text-[#163020]">{t.noOrders}</p>
         </div>
       ) : (
         <div className="space-y-4">
@@ -238,41 +256,49 @@ export default function OrdersPage() {
             return (
               <div
                 key={order.id}
-                className="bg-white rounded-2xl border border-emerald-100 p-5 shadow-xs space-y-4"
+                className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-4"
               >
                 <div className="flex flex-wrap justify-between gap-3">
                   <div>
-                    <div className="text-lg font-extrabold text-slate-900">
+                    <div className="font-editorial text-xl font-extrabold text-[#163020]">
                       {order.crop_name}{' '}
-                      <span className="text-emerald-700">
+                      <span className="text-[#D96B27]">
                         × {order.quantity_kg} kg
                       </span>
                     </div>
-                    <div className="text-xs text-slate-600 mt-0.5">
-                      Farmer: <strong>{order.farmer_name}</strong> • Mode:{' '}
-                      <strong>
+                    <div className="text-xs text-[#526056] mt-1">
+                      Farm:{' '}
+                      <strong className="text-[#163020]">
+                        {order.farmer_name}
+                      </strong>{' '}
+                      • Mode:{' '}
+                      <strong className="text-[#163020]">
                         {order.fulfillment_type || 'Scheduled Delivery'}
                       </strong>
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5">
+                    <div className="text-xs text-[#526056] mt-0.5">
                       {order.delivery_address} • Payment:{' '}
-                      <strong>{order.payment_mode}</strong>
+                      <strong className="text-[#163020]">
+                        {order.payment_mode}
+                      </strong>
                     </div>
                   </div>
 
                   <div className="text-right space-y-1.5">
-                    <div className="text-xl font-extrabold text-emerald-700">
+                    <div className="text-2xl font-extrabold text-[#163020]">
                       ₹{order.total_price}
                     </div>
-                    <div className="text-[11px] text-slate-400 flex items-center justify-end gap-1">
+                    <div className="text-[11px] text-[#526056] flex items-center justify-end gap-1">
                       <Clock className="w-3 h-3" />
                       {new Date(order.order_date).toLocaleDateString()}
                     </div>
                     <button
+                      type="button"
                       onClick={() => handlePrintInvoice(order)}
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-9 px-3.5 rounded-xl bg-[#EFECE6] hover:bg-[#E8E3DA] text-[#163020] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Printer className="w-3.5 h-3.5" /> Print / PDF Invoice
+                      <Printer className="w-3.5 h-3.5 text-[#D96B27]" /> Print /
+                      PDF Invoice
                     </button>
                   </div>
                 </div>
@@ -284,15 +310,15 @@ export default function OrdersPage() {
                     return (
                       <div
                         key={step}
-                        className={`p-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
+                        className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
                           done
-                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                            : 'bg-slate-50 border-slate-200 text-slate-400'
+                            ? 'bg-[#163020] border-[#163020] text-[#FAF8F5]'
+                            : 'bg-[#FAF8F5] border-[#E8E3DA] text-[#526056]/70'
                         }`}
                       >
                         <CheckCircle
                           className={`w-4 h-4 shrink-0 ${
-                            done ? 'text-emerald-600' : 'text-slate-300'
+                            done ? 'text-[#D96B27]' : 'text-[#D8D2C5]'
                           }`}
                         />
                         <span>{step}</span>
@@ -303,12 +329,15 @@ export default function OrdersPage() {
 
                 {/* Verified Buyer Review Section */}
                 {existingReview && (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-bold text-amber-900">
-                      <Award className="w-4 h-4 text-amber-600" />
-                      Verified Review Posted: {'★'.repeat(existingReview.rating)}
+                  <div className="p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] text-xs flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-bold text-[#163020]">
+                      <Award className="w-4 h-4 text-[#D96B27]" />
+                      Verified Review:{' '}
+                      <span className="text-[#D96B27]">
+                        {'★'.repeat(existingReview.rating)}
+                      </span>
                     </div>
-                    <span className="text-slate-700 italic">
+                    <span className="text-[#526056] italic">
                       "{existingReview.comment}"
                     </span>
                   </div>
@@ -316,14 +345,15 @@ export default function OrdersPage() {
 
                 {canReview && reviewingOrderId !== order.id && (
                   <button
+                    type="button"
                     onClick={() => {
                       setReviewingOrderId(order.id)
                       setRating(5)
                       setComment('')
                     }}
-                    className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-10 px-4 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Star className="w-4 h-4 fill-slate-950" />
+                    <Star className="w-4 h-4 fill-white" />
                     Rate & Review Freshness (Verified Buyer)
                   </button>
                 )}
@@ -331,10 +361,10 @@ export default function OrdersPage() {
                 {reviewingOrderId === order.id && (
                   <form
                     onSubmit={(e) => handleSubmitReview(e, order)}
-                    className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3"
+                    className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] space-y-3"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-slate-900">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#163020]">
                         Rate freshness of {order.crop_name}:
                       </span>
                       <div className="flex gap-1">
@@ -343,13 +373,13 @@ export default function OrdersPage() {
                             type="button"
                             key={star}
                             onClick={() => setRating(star)}
-                            className="cursor-pointer"
+                            className="cursor-pointer p-0.5"
                           >
                             <Star
                               className={`w-5 h-5 ${
                                 star <= rating
-                                  ? 'text-amber-500 fill-amber-400'
-                                  : 'text-slate-300'
+                                  ? 'text-[#D96B27] fill-[#D96B27]'
+                                  : 'text-[#D8D2C5]'
                               }`}
                             />
                           </button>
@@ -361,20 +391,22 @@ export default function OrdersPage() {
                       placeholder="Write a quick note about freshness, taste, or packing..."
                       value={comment}
                       onChange={(e) => setComment(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs"
+                      className="w-full min-h-11 px-3.5 rounded-xl bg-white border border-[#D8D2C5] text-xs text-[#163020] outline-none focus:border-[#163020]"
                     />
                     <div className="flex gap-2">
                       <button
                         type="submit"
                         disabled={savingReview}
-                        className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                        className="min-h-10 px-4 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                       >
-                        {savingReview ? 'Publishing...' : 'Publish Verified Review'}
+                        {savingReview
+                          ? 'Publishing...'
+                          : 'Publish Verified Review'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setReviewingOrderId(null)}
-                        className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                        className="min-h-10 px-4 rounded-xl bg-white border border-[#D8D2C5] text-[#526056] text-xs font-bold cursor-pointer"
                       >
                         Cancel
                       </button>
