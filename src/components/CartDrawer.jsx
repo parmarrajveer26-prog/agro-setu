@@ -51,10 +51,9 @@ export default function CartDrawer() {
 
   if (!cartOpen) return null
 
-  // Exact match with backend place_cart_order fee math
   const breakdown = cart.reduce(
     (acc, item) => {
-      const sub = Number(item.qty) * Number(item.crop.price_per_kg)
+      const sub = Math.round(Number(item.qty) * Number(item.crop.price_per_kg))
       const pFee = Math.round(sub * 0.05)
       const dFee = fulfillmentType === 'Farm Pickup' ? 0 : sub >= 500 ? 0 : 30
       return {
@@ -81,6 +80,8 @@ export default function CartDrawer() {
     const itemsPayload = cart.map((item) => ({
       crop_id: item.crop.id,
       quantity_kg: item.qty,
+      is_bulk: Boolean(item.isBulk),
+      bulk_offer_id: item.bulkOfferId || null,
     }))
 
     const { data, error } = await supabase.rpc('place_cart_order', {
@@ -103,7 +104,7 @@ export default function CartDrawer() {
 
     const firstPhone = cart[0]?.crop?.farmer_phone || ''
     const summaryText = cart
-      .map((i) => `${i.crop.crop_name} (${i.qty} kg)`)
+      .map((i) => `${i.crop.crop_name} (${i.qty} kg @ ₹${i.crop.price_per_kg}/kg)`)
       .join(', ')
 
     setLastOrderSummary({
@@ -116,7 +117,7 @@ export default function CartDrawer() {
 
     clearCart()
     await fetchAllData()
-    notify('Direct farm order confirmed!')
+    notify('Direct farm order confirmed at your agreed price!')
   }
 
   return (
@@ -158,10 +159,19 @@ export default function CartDrawer() {
                 Order Placed Directly With Farm
               </h3>
               <p className="text-xs text-[#526056] leading-relaxed">
-                Items: <strong className="text-[#163020]">{lastOrderSummary.summaryText}</strong>
+                Items:{' '}
+                <strong className="text-[#163020]">
+                  {lastOrderSummary.summaryText}
+                </strong>
                 <br />
-                Mode: <strong className="text-[#163020]">{lastOrderSummary.fulfillmentType}</strong> • Total:{' '}
-                <strong className="text-[#163020]">₹{lastOrderSummary.total}</strong>
+                Mode:{' '}
+                <strong className="text-[#163020]">
+                  {lastOrderSummary.fulfillmentType}
+                </strong>{' '}
+                • Total:{' '}
+                <strong className="text-[#163020]">
+                  ₹{lastOrderSummary.total}
+                </strong>
               </p>
 
               {lastOrderSummary.farmerPhone && (
@@ -193,7 +203,9 @@ export default function CartDrawer() {
           ) : cart.length === 0 ? (
             <div className="bg-white rounded-3xl border border-[#E8E3DA] text-center py-14 px-6 text-[#526056] text-sm">
               <ShoppingBag className="w-10 h-10 mx-auto text-[#D8D2C5] mb-3" />
-              <p className="font-bold text-[#163020]">Your farm basket is empty</p>
+              <p className="font-bold text-[#163020]">
+                Your farm basket is empty
+              </p>
               <p className="text-xs mt-1">
                 Add fresh harvests directly from nearby local farms.
               </p>
@@ -222,41 +234,60 @@ export default function CartDrawer() {
 
               {/* Cart Items */}
               <div className="space-y-3">
-                {cart.map(({ crop, qty }) => (
+                {cart.map(({ crop, qty, isBulk, bulkOfferId }) => (
                   <div
                     key={crop.id}
                     className="p-3.5 rounded-2xl border border-[#E8E3DA] bg-white flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
-                      <div className="font-bold text-sm text-[#163020] truncate">
-                        {getLocalizedCropName(crop, lang)}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-bold text-sm text-[#163020] truncate">
+                          {getLocalizedCropName(crop, lang)}
+                        </span>
+                        {bulkOfferId ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-extrabold">
+                            Accepted Bid
+                          </span>
+                        ) : isBulk ? (
+                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#1E3A5F] text-[10px] font-extrabold">
+                            Wholesale -12%
+                          </span>
+                        ) : null}
                       </div>
                       <div className="text-xs text-[#526056] truncate">
                         {crop.farmer_name} • ₹{crop.price_per_kg}/kg
                       </div>
                       <div className="text-xs font-extrabold text-[#D96B27] mt-0.5">
-                        ₹{qty * Number(crop.price_per_kg)}
+                        ₹{Math.round(qty * Number(crop.price_per_kg))}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => updateCartQty(crop.id, -1)}
-                        className="w-8 h-8 rounded-lg bg-[#FAF8F5] border border-[#E8E3DA] flex items-center justify-center hover:border-[#163020] cursor-pointer"
-                      >
-                        <Minus className="w-3.5 h-3.5 text-[#163020]" />
-                      </button>
-                      <span className="text-xs font-extrabold w-10 text-center text-[#163020]">
-                        {qty} kg
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => updateCartQty(crop.id, 1)}
-                        className="w-8 h-8 rounded-lg bg-[#FAF8F5] border border-[#E8E3DA] flex items-center justify-center hover:border-[#163020] cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5 text-[#163020]" />
-                      </button>
+                      {bulkOfferId ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-[#FAF8F5] border border-[#E8E3DA] text-xs font-extrabold text-[#1E3A5F]">
+                          {qty} kg
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(crop.id, -1)}
+                            className="w-8 h-8 rounded-lg bg-[#FAF8F5] border border-[#E8E3DA] flex items-center justify-center hover:border-[#163020] cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5 text-[#163020]" />
+                          </button>
+                          <span className="text-xs font-extrabold w-10 text-center text-[#163020]">
+                            {qty} kg
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(crop.id, 1)}
+                            className="w-8 h-8 rounded-lg bg-[#FAF8F5] border border-[#E8E3DA] flex items-center justify-center hover:border-[#163020] cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-[#163020]" />
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={() => removeFromCart(crop.id)}

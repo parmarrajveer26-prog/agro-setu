@@ -5,7 +5,9 @@ import { translations } from '../translations'
 const AppContext = createContext(null)
 
 export function AppProvider({ children }) {
-  const [lang, setLang] = useState(() => localStorage.getItem('agrosetu_lang') || 'en')
+  const [lang, setLang] = useState(
+    () => localStorage.getItem('agrosetu_lang') || 'en'
+  )
   const t = translations[lang] || translations.en
 
   // Auth & Role Profile
@@ -69,7 +71,6 @@ export function AppProvider({ children }) {
     if (data) {
       setProfile(data)
     } else {
-      // Fallback lookup by email if user signed up before v2 trigger
       const { data: byEmail } = await supabase
         .from('profiles')
         .select('*')
@@ -95,10 +96,22 @@ export function AppProvider({ children }) {
   const fetchAllData = async () => {
     setDataLoading(true)
     const [cropsRes, ordersRes, reviewsRes, logsRes] = await Promise.all([
-      supabase.from('crops').select('*').order('created_at', { ascending: false }),
-      supabase.from('orders').select('*').order('order_date', { ascending: false }),
-      supabase.from('reviews').select('*').order('created_at', { ascending: false }),
-      supabase.from('quality_logs').select('*').order('verified_at', { ascending: false }),
+      supabase
+        .from('crops')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('orders')
+        .select('*')
+        .order('order_date', { ascending: false }),
+      supabase
+        .from('reviews')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('quality_logs')
+        .select('*')
+        .order('verified_at', { ascending: false }),
     ])
 
     if (!cropsRes.error) setCrops(cropsRes.data || [])
@@ -131,27 +144,49 @@ export function AppProvider({ children }) {
     return () => listener.subscription.unsubscribe()
   }, [])
 
-  // Cart Actions
-  const addToCart = (crop, qtyToAdd = 1) => {
-    const minQty = Number(crop.min_order_kg || 1)
+  // Cart Actions (Supports Home Fresh, Wholesale Lots, and Negotiated Bulk Bids)
+  const addToCart = (crop, qtyToAdd = 1, options = {}) => {
+    const isBulk = Boolean(options.isBulk)
+    const bulkOfferId = options.bulkOfferId || null
+    const replaceQty = Boolean(options.replaceQty)
     const maxStock = Number(crop.stock_kg || 0)
+
     if (maxStock <= 0) {
       notify('This crop is currently out of stock.', 'error')
       return
     }
 
+    const minQty = bulkOfferId
+      ? 1
+      : isBulk
+      ? Math.min(maxStock, Math.max(20, Number(crop.min_order_kg || 20)))
+      : Number(crop.min_order_kg || 1)
+
     setCart((prev) => {
       const existing = prev.find((item) => item.crop.id === crop.id)
+      const startQty = Math.min(maxStock, Math.max(minQty, Number(qtyToAdd)))
+
       if (existing) {
-        const nextQty = Math.min(maxStock, existing.qty + Number(qtyToAdd))
+        const nextQty =
+          replaceQty || bulkOfferId
+            ? startQty
+            : Math.min(maxStock, existing.qty + Number(qtyToAdd))
         return prev.map((item) =>
-          item.crop.id === crop.id ? { ...item, crop, qty: nextQty } : item
+          item.crop.id === crop.id
+            ? { ...item, crop, qty: nextQty, isBulk, bulkOfferId }
+            : item
         )
       }
-      const startQty = Math.min(maxStock, Math.max(minQty, Number(qtyToAdd)))
-      return [...prev, { crop, qty: startQty }]
+      return [...prev, { crop, qty: startQty, isBulk, bulkOfferId }]
     })
-    notify(`Added ${crop.crop_name} to your farm basket!`)
+
+    notify(
+      bulkOfferId
+        ? `Added negotiated bid: ${crop.crop_name} @ ₹${crop.price_per_kg}/kg`
+        : isBulk
+        ? `Added wholesale lot: ${crop.crop_name} @ ₹${crop.price_per_kg}/kg`
+        : `Added ${crop.crop_name} to your farm basket!`
+    )
     setCartOpen(true)
   }
 
@@ -160,8 +195,13 @@ export function AppProvider({ children }) {
       prev
         .map((item) => {
           if (item.crop.id !== cropId) return item
-          const minQty = Number(item.crop.min_order_kg || 1)
+          // Keep agreed bulk bid quantity locked
+          if (item.bulkOfferId) return item
+
           const maxStock = Number(item.crop.stock_kg || 1)
+          const minQty = item.isBulk
+            ? Math.min(maxStock, Math.max(20, Number(item.crop.min_order_kg || 20)))
+            : Number(item.crop.min_order_kg || 1)
           const next = item.qty + delta
           if (next < minQty) return null
           return { ...item, qty: Math.min(maxStock, next) }

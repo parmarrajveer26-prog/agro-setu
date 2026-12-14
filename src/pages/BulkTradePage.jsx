@@ -22,6 +22,7 @@ const STATUS_STYLE = {
   Accepted: 'bg-emerald-100 text-emerald-900',
   Countered: 'bg-blue-100 text-[#1E3A5F]',
   Declined: 'bg-rose-100 text-rose-800',
+  Ordered: 'bg-[#EFECE6] text-[#163020]',
 }
 
 export default function BulkTradePage() {
@@ -167,7 +168,7 @@ export default function BulkTradePage() {
     fetchMyOffers()
   }
 
-  // Buyer accepts farmer's counter-offer (or checks out an already-accepted offer)
+  // Buyer checks out Accepted bid OR accepts Farmer's Counter bid & checks out at that exact price
   const handleCheckoutOffer = async (offer) => {
     const matchedCrop = crops.find((c) => c.id === offer.crop_id)
     if (!matchedCrop) {
@@ -205,7 +206,11 @@ export default function BulkTradePage() {
       await fetchMyOffers()
     }
 
-    addToCart({ ...matchedCrop, price_per_kg: finalPrice }, qty)
+    addToCart({ ...matchedCrop, price_per_kg: finalPrice }, qty, {
+      isBulk: true,
+      bulkOfferId: offer.id,
+      replaceQty: true,
+    })
   }
 
   const handleDeclineCounter = async (offer) => {
@@ -240,7 +245,7 @@ export default function BulkTradePage() {
         </h1>
         <p className="text-blue-100 text-sm sm:text-base mt-2 max-w-2xl">
           Source verified wholesale harvests (20+ kg lots) directly from local
-          farms with automatic bulk discounts and live price negotiation.
+          farms with automatic 12% bulk discounts and live price negotiation.
         </p>
 
         {/* Grade Filter Pills */}
@@ -278,105 +283,138 @@ export default function BulkTradePage() {
         </div>
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {bulkLots.map((lot) => (
-            <div
-              key={lot.id}
-              className="bg-white rounded-3xl border border-[#E8E3DA] overflow-hidden flex flex-col justify-between shadow-xs"
-            >
-              <div>
-                {lot.image_url && (
-                  <Link
-                    to={`/crop/${lot.id}`}
-                    className="block h-36 overflow-hidden"
-                  >
-                    <img
-                      src={lot.image_url}
-                      alt={lot.crop_name}
-                      className="w-full h-full object-cover"
-                    />
-                  </Link>
-                )}
+          {bulkLots.map((lot) => {
+            const activeOffer = myOffers.find(
+              (o) =>
+                o.crop_id === lot.id &&
+                (o.status === 'Accepted' || o.status === 'Countered')
+            )
+            const agreedPrice =
+              activeOffer?.status === 'Countered' &&
+              activeOffer?.counter_price_per_kg
+                ? Number(activeOffer.counter_price_per_kg)
+                : activeOffer
+                ? Number(activeOffer.offered_price_per_kg)
+                : null
 
-                <div className="p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-[#1E3A5F] text-[11px] font-extrabold">
-                      {lot.quality_grade || 'Grade A'} • MOQ {lot.moq} kg
-                    </span>
-                    {lot.distanceKm != null && (
-                      <span className="text-xs font-semibold text-[#526056] flex items-center gap-1 shrink-0">
-                        <MapPin className="w-3.5 h-3.5 text-[#1E3A5F]" />
-                        {lot.distanceKm} km
-                      </span>
-                    )}
-                  </div>
-
-                  <div>
+            return (
+              <div
+                key={lot.id}
+                className="bg-white rounded-3xl border border-[#E8E3DA] overflow-hidden flex flex-col justify-between shadow-xs"
+              >
+                <div>
+                  {lot.image_url && (
                     <Link
                       to={`/crop/${lot.id}`}
-                      className="font-editorial text-xl font-bold text-[#163020] hover:text-[#1E3A5F]"
+                      className="block h-36 overflow-hidden"
                     >
-                      {getLocalizedCropName(lot, lang)}
+                      <img
+                        src={lot.image_url}
+                        alt={lot.crop_name}
+                        className="w-full h-full object-cover"
+                      />
                     </Link>
-                    <p className="text-xs text-[#526056] mt-0.5">
-                      {lot.farmer_name} • {lot.village}, {lot.taluka}
-                    </p>
-                  </div>
+                  )}
 
-                  <div className="p-3 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] flex items-baseline justify-between">
-                    <div>
-                      <div className="text-[11px] text-[#526056] font-semibold">
-                        Wholesale Rate (12% off)
-                      </div>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-2xl font-extrabold text-[#1E3A5F]">
-                          ₹{lot.wholesalePrice}
+                  <div className="p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-[#1E3A5F] text-[11px] font-extrabold">
+                        {lot.quality_grade || 'Grade A'} • MOQ {lot.moq} kg
+                      </span>
+                      {lot.distanceKm != null && (
+                        <span className="text-xs font-semibold text-[#526056] flex items-center gap-1 shrink-0">
+                          <MapPin className="w-3.5 h-3.5 text-[#1E3A5F]" />
+                          {lot.distanceKm} km
                         </span>
-                        <span className="text-xs font-medium text-[#526056]">
-                          /kg
-                        </span>
-                        <span className="text-xs text-slate-400 line-through">
-                          ₹{lot.price_per_kg}
-                        </span>
-                      </div>
+                      )}
                     </div>
-                    <div className="text-right">
-                      <div className="text-[11px] text-[#526056]">
-                        Available Lot
+
+                    <div>
+                      <Link
+                        to={`/crop/${lot.id}`}
+                        className="font-editorial text-xl font-bold text-[#163020] hover:text-[#1E3A5F]"
+                      >
+                        {getLocalizedCropName(lot, lang)}
+                      </Link>
+                      <p className="text-xs text-[#526056] mt-0.5">
+                        {lot.farmer_name} • {lot.village}, {lot.taluka}
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] flex items-baseline justify-between">
+                      <div>
+                        <div className="text-[11px] text-[#526056] font-semibold">
+                          {activeOffer
+                            ? activeOffer.status === 'Accepted'
+                              ? 'Your Accepted Bid'
+                              : 'Farmer Counter Offer'
+                            : 'Wholesale Rate (12% off)'}
+                        </div>
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-2xl font-extrabold text-[#1E3A5F]">
+                            ₹{agreedPrice ?? lot.wholesalePrice}
+                          </span>
+                          <span className="text-xs font-medium text-[#526056]">
+                            /kg
+                          </span>
+                          <span className="text-xs text-slate-400 line-through">
+                            ₹{lot.price_per_kg}
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-sm font-extrabold text-[#163020] flex items-center gap-1 justify-end">
-                        <Package className="w-3.5 h-3.5 text-[#1E3A5F]" />
-                        {lot.stock_kg} kg
+                      <div className="text-right">
+                        <div className="text-[11px] text-[#526056]">
+                          {activeOffer ? 'Bid Qty' : 'Available Lot'}
+                        </div>
+                        <div className="text-sm font-extrabold text-[#163020] flex items-center gap-1 justify-end">
+                          <Package className="w-3.5 h-3.5 text-[#1E3A5F]" />
+                          {activeOffer ? activeOffer.quantity_kg : lot.stock_kg} kg
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="px-5 pb-5 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    addToCart(
-                      { ...lot, price_per_kg: lot.wholesalePrice },
-                      lot.moq
-                    )
-                  }
-                  className="min-h-11 rounded-xl bg-[#1E3A5F] hover:bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Buy Lot
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openOfferModal(lot)}
-                  className="min-h-11 rounded-xl bg-white border border-[#1E3A5F] text-[#1E3A5F] hover:bg-blue-50 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  Make Offer
-                </button>
+                <div className="px-5 pb-5 grid grid-cols-2 gap-2.5">
+                  {activeOffer ? (
+                    <button
+                      type="button"
+                      disabled={actingOfferId === activeOffer.id}
+                      onClick={() => handleCheckoutOffer(activeOffer)}
+                      className="min-h-11 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      Buy @ ₹{agreedPrice}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addToCart(
+                          { ...lot, price_per_kg: lot.wholesalePrice },
+                          lot.moq,
+                          { isBulk: true, bulkOfferId: null, replaceQty: true }
+                        )
+                      }
+                      className="min-h-11 rounded-xl bg-[#1E3A5F] hover:bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Buy Lot
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => openOfferModal(lot)}
+                    className="min-h-11 rounded-xl bg-white border border-[#1E3A5F] text-[#1E3A5F] hover:bg-blue-50 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    {activeOffer ? 'New Bid' : 'Make Offer'}
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -404,7 +442,8 @@ export default function BulkTradePage() {
               {myOffers.map((offer) => {
                 const busy = actingOfferId === offer.id
                 const counterTotal = offer.counter_price_per_kg
-                  ? Number(offer.quantity_kg) * Number(offer.counter_price_per_kg)
+                  ? Number(offer.quantity_kg) *
+                    Number(offer.counter_price_per_kg)
                   : null
 
                 return (
