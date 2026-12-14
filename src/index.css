@@ -1,1 +1,36 @@
 @import "tailwindcss";
+
+:root {
+  --bg-paper: #FAF8F5;
+  --bg-card: #FFFFFF;
+  --ink-forest: #163020;
+  --ink-muted: #526056;
+  --border-sand: #E8E3DA;
+  --accent-terracotta: #D96B27;
+  --accent-bulk: #1E3A5F;
+}
+
+html,
+body {
+  background-color: var(--bg-paper);
+  color: var(--ink-forest);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3,
+.font-editorial {
+  font-family: 'Fraunces', Georgia, serif;
+  letter-spacing: -0.02em;
+}
+
+/* Hide horizontal scrollbar on category pills */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useApp } from '../context/AppContext'
 import { supabase } from '../supabaseClient'
 import { ShoppingBag, Sprout, Building2 } from 'lucide-react'
 
@@ -24,8 +23,10 @@ const ROLES = [
   },
 ]
 
+const ADMIN_EMAIL = 'parmar.rajveer26@gmail.com'
+
 export default function OnboardingModal() {
-  const { sessionUser, isAdmin, fetchAllData } = useApp()
+  const [user, setUser] = useState(null)
   const [open, setOpen] = useState(false)
   const [role, setRole] = useState('consumer')
   const [phone, setPhone] = useState('')
@@ -34,73 +35,94 @@ export default function OnboardingModal() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!sessionUser) {
-      setOpen(false)
-      return
-    }
-
     let active = true
-    async function checkProfile() {
-      const { data } = await supabase
+
+    async function checkUserProfile(currentUser) {
+      if (!currentUser) {
+        if (active) {
+          setUser(null)
+          setOpen(false)
+        }
+        return
+      }
+
+      if (active) setUser(currentUser)
+
+      const { data, error: fetchErr } = await supabase
         .from('profiles')
         .select('role, phone')
-        .eq('id', sessionUser.id)
+        .eq('id', currentUser.id)
         .maybeSingle()
 
-      // Show popup ONLY if this user hasn't saved their phone/role yet
-      if (active && (!data || !data.phone)) {
+      // If profile row is missing OR phone is empty, force the 1-time setup popup
+      if (active && (fetchErr || !data || !data.phone)) {
         setOpen(true)
+      } else if (active) {
+        setOpen(false)
       }
     }
 
-    checkProfile()
+    // 1. Check immediately on page load (handles Google redirect return)
+    supabase.auth.getSession().then(({ data }) => {
+      checkUserProfile(data?.session?.user ?? null)
+    })
+
+    // 2. Listen for any login/logout event
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        checkUserProfile(session?.user ?? null)
+      }
+    )
+
     return () => {
       active = false
+      listener?.subscription?.unsubscribe()
     }
-  }, [sessionUser])
+  }, [])
 
-  if (!open || !sessionUser) return null
+  if (!open || !user) return null
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setSaving(true)
     setError('')
 
-    // 1. Save & lock unique mobile number (blocks duplicate numbers)
+    const isAdmin =
+      (user.email || '').trim().toLowerCase() === ADMIN_EMAIL
+
+    // 1. Ensure profile row exists first
+    await supabase.from('profiles').upsert(
+      {
+        id: user.id,
+        email: (user.email || '').trim().toLowerCase(),
+        full_name:
+          user.user_metadata?.full_name || user.user_metadata?.name || '',
+        role: isAdmin ? 'admin' : role,
+        business_name: businessName.trim() || null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    )
+
+    // 2. Save & permanently lock unique mobile number
     const { data: phoneRes, error: phoneErr } = await supabase.rpc(
       'save_unique_phone',
       { p_phone: phone }
     )
 
     if (phoneErr || !phoneRes?.ok) {
-      setError(phoneErr?.message || phoneRes?.error || 'Could not save mobile number.')
-      setSaving(false)
-      return
-    }
-
-    // 2. Save selected role (keep admin role protected if this is your admin account)
-    const updatePayload = {
-      business_name: businessName.trim() || null,
-      updated_at: new Date().toISOString(),
-    }
-    if (!isAdmin) {
-      updatePayload.role = role
-    }
-
-    const { error: profileErr } = await supabase
-      .from('profiles')
-      .update(updatePayload)
-      .eq('id', sessionUser.id)
-
-    if (profileErr) {
-      setError(profileErr.message)
+      setError(
+        phoneErr?.message ||
+          phoneRes?.error ||
+          'This mobile number could not be saved.'
+      )
       setSaving(false)
       return
     }
 
     setSaving(false)
     setOpen(false)
-    fetchAllData?.()
+    window.location.reload()
   }
 
   return (
@@ -118,7 +140,6 @@ export default function OnboardingModal() {
           </p>
         </div>
 
-        {/* Role Selector */}
         <div className="space-y-2.5">
           {ROLES.map((item) => {
             const Icon = item.icon
@@ -154,7 +175,6 @@ export default function OnboardingModal() {
           })}
         </div>
 
-        {/* Optional Farm / Business Name */}
         {(role === 'farmer' || role === 'big_buyer') && (
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -175,7 +195,6 @@ export default function OnboardingModal() {
           </div>
         )}
 
-        {/* Unique Mobile Number Lock */}
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1">
             Mobile Number (One account per number)
