@@ -13,6 +13,8 @@ import {
   Loader2,
 } from 'lucide-react'
 
+const MARKET_CATEGORIES = ['All', 'Vegetables', 'Fruits', 'Grains', 'Spices', 'Dairy']
+
 export default function MarketPage() {
   const { t, crops, userLoc, setUserLoc, dataLoading, notify } = useApp()
 
@@ -102,7 +104,10 @@ export default function MarketPage() {
         ),
       }))
       .filter((c) => {
-        if (selectedCategory !== 'All' && c.category !== selectedCategory)
+        if (
+          selectedCategory !== 'All' &&
+          (c.category || '').toLowerCase() !== selectedCategory.toLowerCase()
+        )
           return false
         if (
           maxDistance < 500 &&
@@ -125,26 +130,30 @@ export default function MarketPage() {
   }, [crops, searchQuery, selectedCategory, userLoc, maxDistance])
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-20 md:pb-6">
       {/* Global Hyperlocal Farm Finder Bar */}
-      <div className="bg-emerald-800 text-white rounded-3xl p-5 space-y-4 shadow-sm">
+      <section className="bg-[#163020] text-[#FAF8F5] rounded-3xl p-5 sm:p-7 space-y-4 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-amber-300 text-xs font-bold uppercase tracking-wide">
+            <div className="flex items-center gap-2 text-[#D96B27] text-xs font-extrabold uppercase tracking-wide">
               <MapPin className="w-4 h-4" />
               {t.nearYou} {userLoc.label}
             </div>
-            <p className="text-xs text-emerald-100 mt-1">
+            <h1 className="font-editorial text-2xl sm:text-3xl font-extrabold mt-1">
+              Explore Verified Local Farms
+            </h1>
+            <p className="text-xs text-[#D8E2DC] mt-1">
               Search any village, town, or city worldwide—or use live GPS to
-              discover farms around you.
+              discover fresh harvests around you.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={handleDetectLocation}
               disabled={locating}
-              className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="min-h-10 px-4 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Navigation className="w-4 h-4" />
               {locating ? t.locating : t.btnFindNear}
@@ -153,7 +162,7 @@ export default function MarketPage() {
             <select
               onChange={(e) => setUserLoc(AREA_COORDS[e.target.value])}
               defaultValue="Chuda"
-              className="px-3 py-2 rounded-xl bg-white text-slate-900 text-xs font-semibold outline-none"
+              className="min-h-10 px-3 rounded-xl bg-[#FAF8F5] text-[#163020] text-xs font-bold outline-none"
             >
               {Object.entries(AREA_COORDS).map(([key, area]) => (
                 <option key={key} value={key}>
@@ -165,13 +174,13 @@ export default function MarketPage() {
             <select
               value={maxDistance}
               onChange={(e) => setMaxDistance(Number(e.target.value))}
-              className="px-3 py-2 rounded-xl bg-emerald-950 text-emerald-100 border border-emerald-600 text-xs font-semibold outline-none"
+              className="min-h-10 px-3 rounded-xl bg-white/10 text-[#FAF8F5] border border-white/20 text-xs font-bold outline-none"
             >
-              <option value={15}>Within 15 km</option>
-              <option value={35}>Within 35 km</option>
-              <option value={75}>Within 75 km</option>
-              <option value={200}>Within 200 km</option>
-              <option value={500}>All Distances</option>
+              <option value={15} className="text-[#163020]">Within 15 km</option>
+              <option value={35} className="text-[#163020]">Within 35 km</option>
+              <option value={75} className="text-[#163020]">Within 75 km</option>
+              <option value={200} className="text-[#163020]">Within 200 km</option>
+              <option value={500} className="text-[#163020]">All Distances</option>
             </select>
           </div>
         </div>
@@ -180,19 +189,19 @@ export default function MarketPage() {
         <div className="relative">
           <form onSubmit={handleGlobalPlaceSearch} className="flex gap-2">
             <div className="relative flex-1">
-              <Globe className="w-4 h-4 text-emerald-300 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Globe className="w-4 h-4 text-[#D8E2DC] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={placeInput}
                 onChange={(e) => setPlaceInput(e.target.value)}
                 placeholder="Type any village, town, or city anywhere (e.g., Rajkot, Ahmedabad, Austin)..."
-                className="w-full pl-10 pr-4 py-2 rounded-xl bg-emerald-900/70 border border-emerald-600 text-white placeholder-emerald-200/70 text-xs outline-none focus:border-amber-300"
+                className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-white/10 border border-white/20 text-white placeholder-[#D8E2DC]/70 text-xs outline-none focus:border-[#D96B27]"
               />
             </div>
             <button
               type="submit"
               disabled={searchingPlace}
-              className="px-4 py-2 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="min-h-11 px-4 rounded-xl bg-[#FAF8F5] hover:bg-white text-[#163020] font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               {searchingPlace ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -204,89 +213,96 @@ export default function MarketPage() {
           </form>
 
           {placeResults.length > 0 && (
-            <div className="absolute left-0 right-0 mt-1.5 bg-white text-slate-900 rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-30">
+            <div className="absolute left-0 right-0 mt-1.5 bg-white text-[#163020] rounded-2xl shadow-xl border border-[#E8E3DA] overflow-hidden z-30">
               {placeResults.map((place) => (
                 <button
                   key={place.place_id}
+                  type="button"
                   onClick={() => pickPlaceResult(place)}
-                  className="w-full text-left px-4 py-2.5 text-xs hover:bg-emerald-50 border-b border-slate-100 last:border-b-0 flex items-center gap-2 cursor-pointer"
+                  className="w-full text-left px-4 py-3 text-xs hover:bg-[#FAF8F5] border-b border-[#E8E3DA] last:border-b-0 flex items-center gap-2 cursor-pointer"
                 >
-                  <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <MapPin className="w-3.5 h-3.5 text-[#D96B27] shrink-0" />
                   <span className="truncate">{place.display_name}</span>
                 </button>
               ))}
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       {/* Crop Search + Category Pills + Grid/Map Switcher */}
-      <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t.searchPlaceholder}
-            className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-emerald-500"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {['All', 'Spices', 'Grains', 'Fruits', 'Vegetables'].map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  selectedCategory === cat
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-emerald-50'
-                }`}
-              >
-                {cat === 'All' ? t.allCategories : t[cat] || cat}
-              </button>
-            ))}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#526056] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t.searchPlaceholder}
+              className="w-full min-h-11 pl-10 pr-4 bg-white border border-[#E8E3DA] rounded-xl text-sm text-[#163020] outline-none focus:border-[#163020]"
+            />
           </div>
 
           {/* Grid vs Live Map Toggle */}
-          <div className="flex items-center bg-white border border-slate-200 rounded-xl p-1">
+          <div className="flex items-center bg-[#EFECE6] border border-[#E8E3DA] rounded-xl p-1 shrink-0 self-start sm:self-auto">
             <button
+              type="button"
               onClick={() => setViewMode('grid')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              className={`min-h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                 viewMode === 'grid'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  ? 'bg-[#163020] text-white shadow-xs'
+                  : 'text-[#526056] hover:text-[#163020]'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" /> Grid
             </button>
             <button
+              type="button"
               onClick={() => setViewMode('map')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              className={`min-h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                 viewMode === 'map'
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  ? 'bg-[#163020] text-white shadow-xs'
+                  : 'text-[#526056] hover:text-[#163020]'
               }`}
             >
               <MapIcon className="w-3.5 h-3.5" /> Live Map
             </button>
           </div>
         </div>
+
+        {/* Scrollable Category Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          {MARKET_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setSelectedCategory(cat)}
+              className={`shrink-0 px-4 py-2 rounded-full text-xs font-bold border transition cursor-pointer ${
+                selectedCategory === cat
+                  ? 'bg-[#163020] text-white border-[#163020]'
+                  : 'bg-white border-[#E8E3DA] text-[#526056] hover:border-[#163020]'
+              }`}
+            >
+              {cat === 'All' ? t.allCategories : t[cat] || cat}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Results: Grid View or Interactive Map View */}
       {dataLoading ? (
-        <div className="text-center py-14 text-slate-500">Loading crops...</div>
+        <div className="bg-white rounded-3xl border border-[#E8E3DA] text-center py-14 text-[#526056] text-sm">
+          Loading fresh farm harvests...
+        </div>
       ) : viewMode === 'map' ? (
         <FarmMap crops={filteredCrops} />
       ) : filteredCrops.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500">
+        <div className="bg-white rounded-3xl border border-[#E8E3DA] p-12 text-center text-[#526056] text-sm">
           {t.noCropsFound}
         </div>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredCrops.map((crop) => (
             <CropCard key={crop.id} crop={crop} />
           ))}
