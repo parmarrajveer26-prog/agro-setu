@@ -1,6 +1,11 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { translations } from '../translations'
+import {
+  getBulkMoqKg,
+  getWholesalePricePerKg,
+  round2,
+} from '../utils/units'
 
 const AppContext = createContext(null)
 
@@ -23,6 +28,7 @@ export function AppProvider({ children }) {
   const [reviews, setReviews] = useState([])
   const [qualityLogs, setQualityLogs] = useState([])
   const [dataLoading, setDataLoading] = useState(true)
+  const hasLoadedCropsRef = useRef(false)
 
   // Near-Farm User Location
   const [userLoc, setUserLoc] = useState({
@@ -126,13 +132,87 @@ export function AppProvider({ children }) {
           .order('verified_at', { ascending: false }),
       ])
 
-    if (!cropsRes.error) setCrops(cropsRes.data || [])
+    if (!cropsRes.error) {
+      hasLoadedCropsRef.current = true
+      setCrops(cropsRes.data || [])
+    }
     if (!farmsRes.error) setFarms(farmsRes.data || [])
     if (!ordersRes.error) setOrders(ordersRes.data || [])
     if (!reviewsRes.error) setReviews(reviewsRes.data || [])
     if (!logsRes.error) setQualityLogs(logsRes.data || [])
     setDataLoading(false)
   }
+
+  // Live Cart Re-Sync: keeps saved basket 100% aligned with live farm prices, stock & approvals
+  useEffect(() => {
+    if (!hasLoadedCropsRef.current) return
+
+    setCart((prev) => {
+      if (prev.length === 0) return prev
+      const cropMap = new Map(crops.map((c) => [c.id, c]))
+      let changed = false
+
+      const synced = prev
+        .map((item) => {
+          const live = cropMap.get(item.crop?.id)
+          if (
+            !live ||
+            live.approval_status !== 'Approved' ||
+            Number(live.stock_kg) <= 0
+          ) {
+            changed = true
+            return null
+          }
+
+          const liveStock = round2(live.stock_kg)
+          let nextQty = Math.min(liveStock, round2(item.qty))
+          let nextIsBulk = Boolean(item.isBulk)
+          let nextPrice = round2(live.price_per_kg)
+
+          if (item.bulkOfferId) {
+            // Keep negotiated bid price locked; drop if stock can no longer fulfill bid
+            if (liveStock < round2(item.qty)) {
+              changed = true
+              return null
+            }
+            nextQty = round2(item.qty)
+            nextPrice = round2(item.crop.price_per_kg)
+          } else if (nextIsBulk) {
+            const moq = getBulkMoqKg(liveStock, live.min_order_kg)
+            if (liveStock >= 20 && nextQty >= moq) {
+              nextPrice = getWholesalePricePerKg(live.price_per_kg)
+            } else {
+              nextIsBulk = false
+              nextPrice = round2(live.price_per_kg)
+            }
+          } else {
+            const minQty = Math.min(liveStock, Math.max(1, round2(live.min_order_kg || 1)))
+            if (nextQty < minQty) nextQty = minQty
+          }
+
+          if (
+            nextQty !== item.qty ||
+            nextIsBulk !== Boolean(item.isBulk) ||
+            nextPrice !== round2(item.crop.price_per_kg) ||
+            live.stock_kg !== item.crop.stock_kg ||
+            live.farmer_name !== item.crop.farmer_name
+          ) {
+            changed = true
+            return {
+              ...item,
+              qty: nextQty,
+              isBulk: nextIsBulk,
+              crop: { ...live, price_per_kg: nextPrice },
+            }
+          }
+
+          return item
+        })
+        .filter(Boolean)
+
+      return changed ? synced : prev
+    })
+  }, [crops])
 
   useEffect(() => {
     document.title = 'Agro Setu | Direct Farm-to-Home & Bulk Trade Marketplace'
@@ -162,7 +242,7 @@ export function AppProvider({ children }) {
     const isBulk = Boolean(options.isBulk)
     const bulkOfferId = options.bulkOfferId || null
     const replaceQty = Boolean(options.replaceQty)
-    const maxStock = Number(crop.stock_kg || 0)
+    const maxStock = round2(crop.stock_kg || 0)
 
     if (maxStock <= 0) {
       notify('This crop is currently out of stock.', 'error')
@@ -172,32 +252,35 @@ export function AppProvider({ children }) {
     const minQty = bulkOfferId
       ? 1
       : isBulk
-      ? Math.min(maxStock, Math.max(20, Number(crop.min_order_kg || 20)))
-      : Number(crop.min_order_kg || 1)
+      ? getBulkMoqKg(maxStock, crop.min_order_kg)
+      : Math.min(maxStock, Math.max(1, round2(crop.min_order_kg || 1)))
+
+    const safePrice = round2(crop.price_per_kg)
+    const safeCrop = { ...crop, price_per_kg: safePrice }
 
     setCart((prev) => {
       const existing = prev.find((item) => item.crop.id === crop.id)
-      const startQty = Math.min(maxStock, Math.max(minQty, Number(qtyToAdd)))
+      const startQty = Math.min(maxStock, Math.max(minQty, round2(qtyToAdd)))
 
       if (existing) {
         const nextQty =
           replaceQty || bulkOfferId
             ? startQty
-            : Math.min(maxStock, existing.qty + Number(qtyToAdd))
+            : Math.min(maxStock, round2(existing.qty + round2(qtyToAdd)))
         return prev.map((item) =>
           item.crop.id === crop.id
-            ? { ...item, crop, qty: nextQty, isBulk, bulkOfferId }
+            ? { ...item, crop: safeCrop, qty: nextQty, isBulk, bulkOfferId }
             : item
         )
       }
-      return [...prev, { crop, qty: startQty, isBulk, bulkOfferId }]
+      return [...prev, { crop: safeCrop, qty: startQty, isBulk, bulkOfferId }]
     })
 
     notify(
       bulkOfferId
-        ? `Added negotiated bid: ${crop.crop_name} @ ₹${crop.price_per_kg}/kg`
+        ? `Added negotiated bid: ${crop.crop_name} @ ₹${safePrice}/kg`
         : isBulk
-        ? `Added wholesale lot: ${crop.crop_name} @ ₹${crop.price_per_kg}/kg`
+        ? `Added wholesale lot: ${crop.crop_name} @ ₹${safePrice}/kg`
         : `Added ${crop.crop_name} to your farm basket!`
     )
     setCartOpen(true)
@@ -210,14 +293,11 @@ export function AppProvider({ children }) {
           if (item.crop.id !== cropId) return item
           if (item.bulkOfferId) return item
 
-          const maxStock = Number(item.crop.stock_kg || 1)
+          const maxStock = round2(item.crop.stock_kg || 1)
           const minQty = item.isBulk
-            ? Math.min(
-                maxStock,
-                Math.max(20, Number(item.crop.min_order_kg || 20))
-              )
-            : Number(item.crop.min_order_kg || 1)
-          const next = item.qty + delta
+            ? getBulkMoqKg(maxStock, item.crop.min_order_kg)
+            : Math.min(maxStock, Math.max(1, round2(item.crop.min_order_kg || 1)))
+          const next = round2(item.qty + delta)
           if (next < minQty) return null
           return { ...item, qty: Math.min(maxStock, next) }
         })

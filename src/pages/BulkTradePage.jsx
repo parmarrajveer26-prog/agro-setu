@@ -3,6 +3,21 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useApp } from '../context/AppContext'
 import { getDistanceKm, getLocalizedCropName } from '../translations'
+import { cleanPhone, isValidPhone } from '../utils/geo'
+import {
+  UNIT_LIST,
+  getUnitShortLabel,
+  toKg,
+  fromKg,
+  priceToPerKg,
+  priceFromPerKg,
+  formatNum,
+  formatWeightSmart,
+  getPriceTiers,
+  getWholesalePricePerKg,
+  getBulkMoqKg,
+  round2,
+} from '../utils/units'
 import {
   Building2,
   MapPin,
@@ -15,6 +30,7 @@ import {
   X,
   ShoppingBag,
   Check,
+  Ban,
 } from 'lucide-react'
 
 const STATUS_STYLE = {
@@ -23,6 +39,7 @@ const STATUS_STYLE = {
   Countered: 'bg-blue-100 text-[#1E3A5F]',
   Declined: 'bg-rose-100 text-rose-800',
   Ordered: 'bg-[#EFECE6] text-[#163020]',
+  Cancelled: 'bg-slate-200 text-slate-700',
 }
 
 export default function BulkTradePage() {
@@ -38,13 +55,18 @@ export default function BulkTradePage() {
   } = useApp()
 
   const [selectedGrade, setSelectedGrade] = useState('All')
+  const [displayUnit, setDisplayUnit] = useState('man') // Default wholesale view: Man (20 kg)
+
+  // Make Offer Modal State (3-Unit Aware)
   const [offerCrop, setOfferCrop] = useState(null)
+  const [offerUnit, setOfferUnit] = useState('man')
   const [offerPrice, setOfferPrice] = useState('')
-  const [offerQty, setOfferQty] = useState('25')
+  const [offerQty, setOfferQty] = useState('')
   const [buyerName, setBuyerName] = useState('')
   const [buyerPhone, setBuyerPhone] = useState('')
   const [buyerBusiness, setBuyerBusiness] = useState('')
   const [buyerNote, setBuyerNote] = useState('')
+  const [offerError, setOfferError] = useState('')
   const [sending, setSending] = useState(false)
 
   const [myOffers, setMyOffers] = useState([])
@@ -54,7 +76,7 @@ export default function BulkTradePage() {
   useEffect(() => {
     if (profile) {
       setBuyerName((prev) => prev || profile.full_name || '')
-      setBuyerPhone((prev) => prev || profile.phone || '')
+      setBuyerPhone((prev) => prev || cleanPhone(profile.phone || ''))
       setBuyerBusiness((prev) => prev || profile.business_name || '')
     }
   }, [profile])
@@ -91,12 +113,9 @@ export default function BulkTradePage() {
         )
       })
       .map((c) => {
-        const basePrice = Number(c.price_per_kg || 0)
-        const wholesalePrice = Math.max(1, Math.round(basePrice * 0.88))
-        const moq = Math.min(
-          Number(c.stock_kg),
-          Math.max(20, Number(c.min_order_kg || 20))
-        )
+        const basePrice = round2(c.price_per_kg || 0)
+        const wholesalePrice = getWholesalePricePerKg(basePrice)
+        const moq = getBulkMoqKg(c.stock_kg, c.min_order_kg)
         return {
           ...c,
           wholesalePrice,
@@ -118,20 +137,66 @@ export default function BulkTradePage() {
       setShowAuthModal(true)
       return
     }
+    const startUnit = displayUnit || 'man'
     setOfferCrop(lot)
-    setOfferPrice(String(lot.wholesalePrice))
-    setOfferQty(String(lot.moq))
+    setOfferUnit(startUnit)
+    setOfferPrice(formatNum(priceFromPerKg(lot.wholesalePrice, startUnit)))
+    setOfferQty(formatNum(fromKg(lot.moq, startUnit)))
     setBuyerNote('')
+    setOfferError('')
   }
+
+  const handleOfferUnitSwitch = (nextUnit) => {
+    if (nextUnit === offerUnit) return
+    if (offerQty && Number(offerQty) > 0) {
+      setOfferQty(formatNum(fromKg(toKg(offerQty, offerUnit), nextUnit)))
+    }
+    if (offerPrice && Number(offerPrice) > 0) {
+      setOfferPrice(
+        formatNum(priceFromPerKg(priceToPerKg(offerPrice, offerUnit), nextUnit))
+      )
+    }
+    setOfferUnit(nextUnit)
+    setOfferError('')
+  }
+
+  const modalQtyKg =
+    Number(offerQty) > 0 ? toKg(offerQty, offerUnit) : 0
+  const modalPriceKg =
+    Number(offerPrice) > 0 ? priceToPerKg(offerPrice, offerUnit) : 0
+  const modalTotal = Math.round(modalQtyKg * modalPriceKg)
 
   const handleSendOffer = async (e) => {
     e.preventDefault()
+    setOfferError('')
     if (!offerCrop || !sessionUser) return
 
-    const qtyNum = Number(offerQty)
-    const priceNum = Number(offerPrice)
-    if (qtyNum <= 0 || priceNum <= 0) {
-      notify('Enter a valid quantity and price.', 'error')
+    const qtyKg = toKg(offerQty, offerUnit)
+    const priceKg = priceToPerKg(offerPrice, offerUnit)
+    const cleanedPhone = cleanPhone(buyerPhone)
+
+    if (!Number.isFinite(qtyKg) || qtyKg < offerCrop.moq) {
+      setOfferError(
+        `Minimum wholesale bid is ${formatWeightSmart(offerCrop.moq)}.`
+      )
+      return
+    }
+    if (qtyKg > Number(offerCrop.stock_kg)) {
+      setOfferError(
+        `Only ${formatWeightSmart(offerCrop.stock_kg)} available in this lot.`
+      )
+      return
+    }
+    if (!Number.isFinite(priceKg) || priceKg <= 0) {
+      setOfferError('Enter a valid offer price.')
+      return
+    }
+    if (buyerName.trim().length < 2) {
+      setOfferError('Please enter your name.')
+      return
+    }
+    if (!isValidPhone(cleanedPhone)) {
+      setOfferError('Please enter a valid 10-digit mobile number.')
       return
     }
 
@@ -144,12 +209,12 @@ export default function BulkTradePage() {
         farmer_name: offerCrop.farmer_name,
         farmer_phone: offerCrop.farmer_phone || null,
         buyer_id: sessionUser.id,
-        buyer_name: buyerName.trim() || profile?.full_name || 'Bulk Buyer',
-        buyer_phone: buyerPhone.trim() || profile?.phone || null,
+        buyer_name: buyerName.trim(),
+        buyer_phone: cleanedPhone,
         buyer_business: buyerBusiness.trim() || null,
-        quantity_kg: qtyNum,
-        offered_price_per_kg: priceNum,
-        total_offer_amount: qtyNum * priceNum,
+        quantity_kg: qtyKg,
+        offered_price_per_kg: priceKg,
+        total_offer_amount: Math.round(qtyKg * priceKg),
         buyer_note: buyerNote.trim() || null,
         status: 'Pending',
       },
@@ -157,34 +222,37 @@ export default function BulkTradePage() {
 
     setSending(false)
     if (error) {
+      setOfferError(error.message)
       notify('Could not send offer: ' + error.message, 'error')
       return
     }
 
     notify(
-      `Bulk offer sent to ${offerCrop.farmer_name}: ${qtyNum} kg @ ₹${priceNum}/kg`
+      `Bulk offer sent to ${offerCrop.farmer_name}: ${formatWeightSmart(qtyKg)} @ ₹${formatNum(priceKg)}/kg`
     )
     setOfferCrop(null)
     fetchMyOffers()
   }
 
-  // Buyer checks out Accepted bid OR accepts Farmer's Counter bid & checks out at that exact price
   const handleCheckoutOffer = async (offer) => {
     const matchedCrop = crops.find((c) => c.id === offer.crop_id)
     if (!matchedCrop) {
       notify('This harvest listing is no longer available.', 'error')
       return
     }
-    if (Number(matchedCrop.stock_kg) <= 0) {
-      notify('This harvest is currently out of stock.', 'error')
+    if (Number(matchedCrop.stock_kg) < Number(offer.quantity_kg)) {
+      notify(
+        `Only ${formatWeightSmart(matchedCrop.stock_kg)} left in stock for this lot.`,
+        'error'
+      )
       return
     }
 
     const finalPrice =
       offer.status === 'Countered' && offer.counter_price_per_kg
-        ? Number(offer.counter_price_per_kg)
-        : Number(offer.offered_price_per_kg)
-    const qty = Math.min(Number(matchedCrop.stock_kg), Number(offer.quantity_kg))
+        ? round2(offer.counter_price_per_kg)
+        : round2(offer.offered_price_per_kg)
+    const qty = round2(offer.quantity_kg)
 
     if (offer.status === 'Countered') {
       setActingOfferId(offer.id)
@@ -193,7 +261,7 @@ export default function BulkTradePage() {
         .update({
           status: 'Accepted',
           offered_price_per_kg: finalPrice,
-          total_offer_amount: qty * finalPrice,
+          total_offer_amount: Math.round(qty * finalPrice),
           updated_at: new Date().toISOString(),
         })
         .eq('id', offer.id)
@@ -213,43 +281,71 @@ export default function BulkTradePage() {
     })
   }
 
-  const handleDeclineCounter = async (offer) => {
+  const handleUpdateOfferStatus = async (offer, status, msg) => {
     setActingOfferId(offer.id)
     const { error } = await supabase
       .from('bulk_offers')
       .update({
-        status: 'Declined',
+        status,
         updated_at: new Date().toISOString(),
       })
       .eq('id', offer.id)
 
     setActingOfferId(null)
     if (error) {
-      notify('Could not decline counter offer: ' + error.message, 'error')
+      notify('Could not update offer: ' + error.message, 'error')
       return
     }
-    notify('Counter offer declined.')
+    notify(msg)
     fetchMyOffers()
   }
 
+  const boardUnitShort = getUnitShortLabel(displayUnit)
+
   return (
     <div className="space-y-6 pb-20 md:pb-6">
-      {/* Bulk Trade Header */}
-      <section className="rounded-3xl bg-[#1E3A5F] text-white p-6 sm:p-9 shadow-sm">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-bold tracking-wide">
-          <Building2 className="w-3.5 h-3.5" />
-          AGRO SETU BULK EXCHANGE
-        </span>
-        <h1 className="font-editorial text-2xl sm:text-4xl font-extrabold mt-3">
-          Direct Farm-Gate Wholesale Lots
-        </h1>
-        <p className="text-blue-100 text-sm sm:text-base mt-2 max-w-2xl">
-          Source verified wholesale harvests (20+ kg lots) directly from local
-          farms with automatic 12% bulk discounts and live price negotiation.
-        </p>
+      {/* Bulk Trade Header with 3-Unit Switcher */}
+      <section className="rounded-3xl bg-[#1E3A5F] text-white p-6 sm:p-9 shadow-sm space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-bold tracking-wide">
+              <Building2 className="w-3.5 h-3.5" />
+              AGRO SETU BULK EXCHANGE
+            </span>
+            <h1 className="font-editorial text-2xl sm:text-4xl font-extrabold mt-3">
+              Direct Farm-Gate Wholesale Lots
+            </h1>
+            <p className="text-blue-100 text-sm sm:text-base mt-2 max-w-2xl">
+              Compare verified wholesale lots (20+ kg / 1+ Man) in kg, Man, or
+              Quintal with automatic 12% bulk pricing and direct farm bidding.
+            </p>
+          </div>
+
+          {/* 3-Unit Display Toggle */}
+          <div className="flex items-center gap-1 bg-white/15 p-1 rounded-xl self-start lg:self-auto">
+            {UNIT_LIST.map((u) => (
+              <button
+                key={u.id}
+                type="button"
+                onClick={() => setDisplayUnit(u.id)}
+                className={`min-h-9 px-3 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                  displayUnit === u.id
+                    ? 'bg-white text-[#1E3A5F]'
+                    : 'text-blue-100 hover:bg-white/10'
+                }`}
+              >
+                {u.id === 'kg'
+                  ? 'kg'
+                  : u.id === 'man'
+                  ? 'Man (20 kg)'
+                  : 'Quintal (100 kg)'}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Grade Filter Pills */}
-        <div className="flex flex-wrap gap-2 mt-5">
+        <div className="flex flex-wrap gap-2">
           {['All', 'Grade A', 'Grade B', 'Organic'].map((grade) => (
             <button
               key={grade}
@@ -271,7 +367,7 @@ export default function BulkTradePage() {
       {bulkLots.length === 0 ? (
         <div className="bg-white rounded-3xl border border-[#E8E3DA] p-10 text-center space-y-2">
           <p className="font-bold text-[#163020]">
-            No wholesale lots (20+ kg) match this filter right now.
+            No wholesale lots (20+ kg / 1+ Man) match this filter right now.
           </p>
           <p className="text-xs text-[#526056]">
             Farmers can list 20+ kg stock in{' '}
@@ -289,13 +385,27 @@ export default function BulkTradePage() {
                 o.crop_id === lot.id &&
                 (o.status === 'Accepted' || o.status === 'Countered')
             )
-            const agreedPrice =
+            const agreedPriceKg =
               activeOffer?.status === 'Countered' &&
               activeOffer?.counter_price_per_kg
-                ? Number(activeOffer.counter_price_per_kg)
+                ? round2(activeOffer.counter_price_per_kg)
                 : activeOffer
-                ? Number(activeOffer.offered_price_per_kg)
+                ? round2(activeOffer.offered_price_per_kg)
                 : null
+
+            const activeRateKg = agreedPriceKg ?? lot.wholesalePrice
+            const shownRate = formatNum(
+              priceFromPerKg(activeRateKg, displayUnit)
+            )
+            const shownBaseRate = formatNum(
+              priceFromPerKg(lot.price_per_kg, displayUnit)
+            )
+            const shownQty = formatNum(
+              fromKg(
+                activeOffer ? activeOffer.quantity_kg : lot.stock_kg,
+                displayUnit
+              )
+            )
 
             return (
               <div
@@ -319,7 +429,9 @@ export default function BulkTradePage() {
                   <div className="p-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-[#1E3A5F] text-[11px] font-extrabold">
-                        {lot.quality_grade || 'Grade A'} • MOQ {lot.moq} kg
+                        {lot.quality_grade || 'Grade A'} • MOQ{' '}
+                        {formatNum(fromKg(lot.moq, displayUnit))}{' '}
+                        {boardUnitShort}
                       </span>
                       {lot.distanceKm != null && (
                         <span className="text-xs font-semibold text-[#526056] flex items-center gap-1 shrink-0">
@@ -341,35 +453,42 @@ export default function BulkTradePage() {
                       </p>
                     </div>
 
-                    <div className="p-3 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] flex items-baseline justify-between">
-                      <div>
-                        <div className="text-[11px] text-[#526056] font-semibold">
-                          {activeOffer
-                            ? activeOffer.status === 'Accepted'
-                              ? 'Your Accepted Bid'
-                              : 'Farmer Counter Offer'
-                            : 'Wholesale Rate (12% off)'}
+                    <div className="p-3 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] space-y-1.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div>
+                          <div className="text-[11px] text-[#526056] font-semibold">
+                            {activeOffer
+                              ? activeOffer.status === 'Accepted'
+                                ? 'Your Accepted Bid'
+                                : 'Farmer Counter Offer'
+                              : 'Wholesale Rate (12% off)'}
+                          </div>
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-2xl font-extrabold text-[#1E3A5F]">
+                              ₹{shownRate}
+                            </span>
+                            <span className="text-xs font-medium text-[#526056]">
+                              /{boardUnitShort}
+                            </span>
+                            <span className="text-xs text-slate-400 line-through">
+                              ₹{shownBaseRate}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-baseline gap-1.5">
-                          <span className="text-2xl font-extrabold text-[#1E3A5F]">
-                            ₹{agreedPrice ?? lot.wholesalePrice}
-                          </span>
-                          <span className="text-xs font-medium text-[#526056]">
-                            /kg
-                          </span>
-                          <span className="text-xs text-slate-400 line-through">
-                            ₹{lot.price_per_kg}
-                          </span>
+                        <div className="text-right">
+                          <div className="text-[11px] text-[#526056]">
+                            {activeOffer ? 'Bid Qty' : 'Available'}
+                          </div>
+                          <div className="text-sm font-extrabold text-[#163020] flex items-center gap-1 justify-end">
+                            <Package className="w-3.5 h-3.5 text-[#1E3A5F]" />
+                            {shownQty} {boardUnitShort}
+                          </div>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <div className="text-[11px] text-[#526056]">
-                          {activeOffer ? 'Bid Qty' : 'Available Lot'}
-                        </div>
-                        <div className="text-sm font-extrabold text-[#163020] flex items-center gap-1 justify-end">
-                          <Package className="w-3.5 h-3.5 text-[#1E3A5F]" />
-                          {activeOffer ? activeOffer.quantity_kg : lot.stock_kg} kg
-                        </div>
+                      <div className="text-[11px] text-[#526056] font-semibold pt-1 border-t border-[#E8E3DA]">
+                        ₹{formatNum(activeRateKg)}/kg • ₹
+                        {formatNum(round2(activeRateKg * 20))}/Man • ₹
+                        {formatNum(round2(activeRateKg * 100))}/Qtl
                       </div>
                     </div>
                   </div>
@@ -384,7 +503,7 @@ export default function BulkTradePage() {
                       className="min-h-11 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       <ShoppingBag className="w-4 h-4" />
-                      Buy @ ₹{agreedPrice}
+                      Buy @ ₹{shownRate}/{boardUnitShort}
                     </button>
                   ) : (
                     <button
@@ -441,9 +560,12 @@ export default function BulkTradePage() {
             <div className="space-y-3">
               {myOffers.map((offer) => {
                 const busy = actingOfferId === offer.id
+                const tiers = getPriceTiers(offer.offered_price_per_kg)
                 const counterTotal = offer.counter_price_per_kg
-                  ? Number(offer.quantity_kg) *
-                    Number(offer.counter_price_per_kg)
+                  ? Math.round(
+                      Number(offer.quantity_kg) *
+                        Number(offer.counter_price_per_kg)
+                    )
                   : null
 
                 return (
@@ -454,8 +576,7 @@ export default function BulkTradePage() {
                     <div className="space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-sm text-[#163020]">
-                          {offer.crop_name} — {offer.quantity_kg} kg @ ₹
-                          {offer.offered_price_per_kg}/kg
+                          {offer.crop_name} — {formatWeightSmart(offer.quantity_kg)}
                         </span>
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
@@ -466,28 +587,57 @@ export default function BulkTradePage() {
                           {offer.status}
                         </span>
                       </div>
+                      <div className="text-xs font-bold text-[#1E3A5F]">
+                        ₹{tiers.kg}/kg • ₹{tiers.man}/Man • ₹{tiers.quintal}/Qtl
+                      </div>
                       <div className="text-xs text-[#526056]">
                         Farm: <strong>{offer.farmer_name}</strong> • Total Bid:{' '}
-                        <strong className="text-[#1E3A5F]">
-                          ₹{offer.total_offer_amount}
+                        <strong className="text-[#163020]">
+                          ₹
+                          {Math.round(
+                            Number(offer.quantity_kg) *
+                              Number(offer.offered_price_per_kg)
+                          )}
                         </strong>
                       </div>
                       {offer.status === 'Countered' &&
                         offer.counter_price_per_kg && (
                           <div className="text-xs font-bold text-[#1E3A5F] mt-1">
-                            Farmer Counter Offer: ₹{offer.counter_price_per_kg}
-                            /kg (₹{counterTotal} total)
+                            Farmer Counter: ₹
+                            {formatNum(offer.counter_price_per_kg)}/kg (₹
+                            {formatNum(
+                              round2(Number(offer.counter_price_per_kg) * 20)
+                            )}
+                            /Man • ₹{counterTotal} total)
                             {offer.farmer_note ? ` — "${offer.farmer_note}"` : ''}
                           </div>
                         )}
                       {offer.farmer_note && offer.status !== 'Countered' && (
                         <div className="text-xs text-[#526056] italic">
-                          Farmer note: "{offer.farmer_note}"
+                          Farmer note: &quot;{offer.farmer_note}&quot;
                         </div>
                       )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {offer.status === 'Pending' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleUpdateOfferStatus(
+                              offer,
+                              'Cancelled',
+                              'Pending bulk bid cancelled.'
+                            )
+                          }
+                          className="min-h-10 px-3 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          Cancel Bid
+                        </button>
+                      )}
+
                       {offer.status === 'Countered' &&
                         offer.counter_price_per_kg && (
                           <>
@@ -498,12 +648,19 @@ export default function BulkTradePage() {
                               className="min-h-10 px-3.5 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                             >
                               <Check className="w-3.5 h-3.5" />
-                              Accept ₹{offer.counter_price_per_kg}/kg & Checkout
+                              Accept ₹{formatNum(offer.counter_price_per_kg)}/kg
+                              &amp; Checkout
                             </button>
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => handleDeclineCounter(offer)}
+                              onClick={() =>
+                                handleUpdateOfferStatus(
+                                  offer,
+                                  'Declined',
+                                  'Counter offer declined.'
+                                )
+                              }
                               className="min-h-10 px-3 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold cursor-pointer disabled:opacity-60"
                             >
                               Decline
@@ -519,14 +676,14 @@ export default function BulkTradePage() {
                           className="min-h-10 px-3.5 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                         >
                           <ShoppingBag className="w-3.5 h-3.5" />
-                          Checkout @ ₹{offer.offered_price_per_kg}/kg
+                          Checkout @ ₹{tiers.kg}/kg
                         </button>
                       )}
 
                       {offer.farmer_phone && (
                         <a
-                          href={`https://wa.me/91${offer.farmer_phone.replace(/\D/g, '')}?text=${encodeURIComponent(
-                            `Namaste ${offer.farmer_name}! Following up on my Agro Setu bulk offer for ${offer.crop_name} (${offer.quantity_kg} kg @ ₹${offer.offered_price_per_kg}/kg).`
+                          href={`https://wa.me/91${cleanPhone(offer.farmer_phone)}?text=${encodeURIComponent(
+                            `Namaste ${offer.farmer_name}! Following up on my Agro Setu bulk offer for ${offer.crop_name} (${formatWeightSmart(offer.quantity_kg)} @ ₹${tiers.kg}/kg / ₹${tiers.man}/Man).`
                           )}`}
                           target="_blank"
                           rel="noreferrer"
@@ -545,12 +702,12 @@ export default function BulkTradePage() {
         </section>
       )}
 
-      {/* Make Offer Modal */}
+      {/* 3-UNIT MAKE OFFER MODAL */}
       {offerCrop && (
-        <div className="fixed inset-0 z-50 bg-[#163020]/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 h-[100dvh] bg-[#163020]/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleSendOffer}
-            className="w-full max-w-md bg-[#FAF8F5] rounded-3xl border border-[#E8E3DA] p-6 shadow-2xl space-y-4 relative"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#FAF8F5] rounded-3xl border border-[#E8E3DA] p-6 shadow-2xl space-y-4 relative"
           >
             <button
               type="button"
@@ -570,19 +727,47 @@ export default function BulkTradePage() {
               <p className="text-xs text-[#526056]">
                 Farm: <strong>{offerCrop.farmer_name}</strong> (
                 {offerCrop.village}) • Available:{' '}
-                <strong>{offerCrop.stock_kg} kg</strong>
+                <strong>{formatWeightSmart(offerCrop.stock_kg)}</strong>
               </p>
             </div>
+
+            {/* Unit Switcher inside Bid Modal */}
+            <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-[#E8E3DA]">
+              {UNIT_LIST.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => handleOfferUnitSwitch(u.id)}
+                  className={`flex-1 min-h-9 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+                    offerUnit === u.id
+                      ? 'bg-[#1E3A5F] text-white'
+                      : 'text-[#526056] hover:text-[#163020]'
+                  }`}
+                >
+                  {u.id === 'kg'
+                    ? 'kg'
+                    : u.id === 'man'
+                    ? 'Man (20 kg)'
+                    : 'Quintal'}
+                </button>
+              ))}
+            </div>
+
+            {offerError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">
+                {offerError}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-[#163020] mb-1">
-                  Quantity (kg)
+                  Quantity ({getUnitShortLabel(offerUnit)})
                 </label>
                 <input
                   type="number"
-                  min={offerCrop.moq}
-                  max={offerCrop.stock_kg}
+                  step="any"
+                  min="0.01"
                   required
                   value={offerQty}
                   onChange={(e) => setOfferQty(e.target.value)}
@@ -591,11 +776,12 @@ export default function BulkTradePage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-[#163020] mb-1">
-                  Your Offer (₹/kg)
+                  Your Offer (₹/{getUnitShortLabel(offerUnit)})
                 </label>
                 <input
                   type="number"
-                  min="1"
+                  step="any"
+                  min="0.01"
                   required
                   value={offerPrice}
                   onChange={(e) => setOfferPrice(e.target.value)}
@@ -604,13 +790,22 @@ export default function BulkTradePage() {
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-white border border-[#E8E3DA] flex items-center justify-between text-xs">
-              <span className="text-[#526056] font-semibold">
-                Total Bid Value
-              </span>
-              <span className="text-base font-extrabold text-[#1E3A5F]">
-                ₹{Number(offerQty || 0) * Number(offerPrice || 0)}
-              </span>
+            <div className="p-3 rounded-xl bg-white border border-[#E8E3DA] space-y-1 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[#526056] font-semibold">
+                  Total Bid Value
+                </span>
+                <span className="text-base font-extrabold text-[#1E3A5F]">
+                  ₹{modalTotal}
+                </span>
+              </div>
+              {modalQtyKg > 0 && modalPriceKg > 0 && (
+                <div className="text-[11px] text-[#526056]">
+                  {formatWeightSmart(modalQtyKg)} @ ₹{formatNum(modalPriceKg)}/kg
+                  • ₹{formatNum(round2(modalPriceKg * 20))}/Man • ₹
+                  {formatNum(round2(modalPriceKg * 100))}/Qtl
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -623,9 +818,12 @@ export default function BulkTradePage() {
               />
               <input
                 required
-                placeholder="Mobile Number"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                placeholder="10-Digit Mobile"
                 value={buyerPhone}
-                onChange={(e) => setBuyerPhone(e.target.value)}
+                onChange={(e) => setBuyerPhone(cleanPhone(e.target.value))}
                 className="w-full min-h-11 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs"
               />
             </div>

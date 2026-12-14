@@ -2,6 +2,12 @@ import { Link } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { getLocalizedCropName } from '../translations'
 import {
+  formatNum,
+  formatWeightSmart,
+  getPriceTiers,
+  round2,
+} from '../utils/units'
+import {
   MapPin,
   TrendingDown,
   Award,
@@ -25,8 +31,9 @@ const CATEGORY_STYLE = {
 export default function CropCard({ crop }) {
   const { lang, t, addToCart, reviews } = useApp()
 
-  const price = Number(crop.price_per_kg)
-  const retail = Number(crop.retail_price_per_kg)
+  const price = round2(crop.price_per_kg)
+  const retail = round2(crop.retail_price_per_kg)
+  const tiers = getPriceTiers(price)
   const savingsPct =
     retail > price ? Math.round(((retail - price) / retail) * 100) : 0
   const style = CATEGORY_STYLE[crop.category] || {
@@ -47,7 +54,7 @@ export default function CropCard({ crop }) {
   const farmUrl = `/farm/${crop.farm_code || encodeURIComponent(crop.farmer_name)}`
   const shareUrl = `${window.location.origin}/crop/${crop.id}`
   const whatsappShare = `https://wa.me/?text=${encodeURIComponent(
-    `Fresh ${crop.crop_name} directly from ${crop.farmer_name}'s farm in ${crop.village} at ₹${price}/kg on Agro Setu! Order here: ${shareUrl}`
+    `Fresh ${crop.crop_name} directly from ${crop.farmer_name}'s farm in ${crop.village} at ₹${tiers.kg}/kg (₹${tiers.man}/Man) on Agro Setu! Order here: ${shareUrl}`
   )}`
 
   return (
@@ -159,9 +166,11 @@ export default function CropCard({ crop }) {
           </div>
           <div className="flex items-center gap-1.5">
             <Package className="w-3.5 h-3.5 text-[#526056] shrink-0" />
-            <span>
+            <span className="truncate">
               {t.stock}:{' '}
-              <strong className="text-[#163020]">{crop.stock_kg} kg</strong>
+              <strong className="text-[#163020]">
+                {formatWeightSmart(crop.stock_kg)}
+              </strong>
             </span>
           </div>
         </div>
@@ -174,14 +183,17 @@ export default function CropCard({ crop }) {
             </div>
             <div className="flex items-baseline gap-1.5">
               <span className="text-2xl font-extrabold text-[#163020]">
-                ₹{price}
+                ₹{tiers.kg}
               </span>
               <span className="text-xs text-[#526056]">/kg</span>
               {retail > price && (
                 <span className="text-xs text-slate-400 line-through">
-                  ₹{retail}
+                  ₹{formatNum(retail)}
                 </span>
               )}
+            </div>
+            <div className="text-[10px] font-bold text-[#526056] mt-0.5">
+              ₹{tiers.man}/Man • ₹{tiers.quintal}/Qtl
             </div>
           </div>
 
@@ -189,7 +201,7 @@ export default function CropCard({ crop }) {
             type="button"
             disabled={outOfStock}
             onClick={() => addToCart(crop, Number(crop.min_order_kg || 1))}
-            className={`min-h-11 px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+            className={`min-h-11 px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
               outOfStock
                 ? 'bg-[#EFECE6] text-[#526056] cursor-not-allowed'
                 : 'bg-[#D96B27] hover:bg-[#c25d1f] text-white shadow-xs'

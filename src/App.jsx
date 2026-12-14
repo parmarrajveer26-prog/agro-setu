@@ -19,6 +19,19 @@ import FarmerDashboard from './pages/FarmerDashboard'
 import OrdersPage from './pages/OrdersPage'
 import { getDistanceKm, getLocalizedCropName } from './translations'
 import { cleanPhone } from './utils/geo'
+import {
+  UNIT_LIST,
+  getUnitShortLabel,
+  toKg,
+  fromKg,
+  priceFromPerKg,
+  formatNum,
+  formatWeightSmart,
+  getPriceTiers,
+  getWholesalePricePerKg,
+  getBulkMoqKg,
+  round2,
+} from './utils/units'
 import { supabase } from './supabaseClient'
 import {
   Sprout,
@@ -200,17 +213,20 @@ function HomePage() {
   )
 }
 
-// ---------------- SHAREABLE CROP DETAIL PAGE (/crop/:id) ----------------
+// ---------------- SHAREABLE 3-UNIT CROP DETAIL PAGE (/crop/:id) ----------------
 function CropDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { crops, reviews, lang, t, userLoc, addToCart } = useApp()
+  const { crops, reviews, lang, t, userLoc, addToCart, notify } = useApp()
   const crop = crops.find((c) => c.id === id)
-  const [qty, setQty] = useState(1)
+  const [unit, setUnit] = useState('kg')
+  const [qtyInput, setQtyInput] = useState('1')
 
   useEffect(() => {
     if (crop) {
-      setQty(Math.max(1, Number(crop.min_order_kg || 1)))
+      const startMin = Math.max(1, round2(crop.min_order_kg || 1))
+      setUnit('kg')
+      setQtyInput(formatNum(startMin))
     }
   }, [crop?.id, crop?.min_order_kg])
 
@@ -237,8 +253,45 @@ function CropDetailPage() {
   const cropReviews = reviews.filter((r) => r.crop_id === crop.id)
   const shareUrl = window.location.href
   const farmUrl = `/farm/${crop.farm_code || encodeURIComponent(crop.farmer_name)}`
-  const minQty = Number(crop.min_order_kg || 1)
-  const maxQty = Number(crop.stock_kg || 0)
+  const minQtyKg = Math.max(1, round2(crop.min_order_kg || 1))
+  const maxQtyKg = round2(crop.stock_kg || 0)
+  const basePriceKg = round2(crop.price_per_kg)
+  const retailPriceKg = round2(crop.retail_price_per_kg)
+  const tiers = getPriceTiers(basePriceKg)
+
+  const qtyKg = toKg(qtyInput, unit)
+  const bulkMoqKg = getBulkMoqKg(maxQtyKg, minQtyKg)
+  const qualifiesBulk = maxQtyKg >= 20 && qtyKg >= bulkMoqKg
+  const effectivePriceKg = qualifiesBulk
+    ? getWholesalePricePerKg(basePriceKg)
+    : basePriceKg
+  const shownUnitRate = priceFromPerKg(effectivePriceKg, unit)
+  const shownRetailRate = priceFromPerKg(retailPriceKg, unit)
+  const lineTotal = Math.round(qtyKg * effectivePriceKg)
+
+  const handleUnitChange = (nextUnit) => {
+    if (nextUnit === unit) return
+    const currentKg = toKg(qtyInput, unit) || minQtyKg
+    setUnit(nextUnit)
+    setQtyInput(formatNum(fromKg(currentKg, nextUnit)))
+  }
+
+  const handleAdd = () => {
+    if (!Number.isFinite(qtyKg) || qtyKg < minQtyKg) {
+      notify(`Minimum order is ${formatWeightSmart(minQtyKg)}.`, 'error')
+      return
+    }
+    if (qtyKg > maxQtyKg) {
+      notify(`Only ${formatWeightSmart(maxQtyKg)} available in stock.`, 'error')
+      return
+    }
+
+    addToCart(
+      { ...crop, price_per_kg: effectivePriceKg },
+      qtyKg,
+      { isBulk: qualifiesBulk, replaceQty: true }
+    )
+  }
 
   return (
     <div className="space-y-6 pb-20 md:pb-6">
@@ -276,7 +329,7 @@ function CropDetailPage() {
               </span>
               <a
                 href={`https://wa.me/?text=${encodeURIComponent(
-                  `Check out ${crop.crop_name} directly from ${crop.farmer_name} (₹${crop.price_per_kg}/kg): ${shareUrl}`
+                  `Check out ${crop.crop_name} directly from ${crop.farmer_name} (₹${tiers.kg}/kg • ₹${tiers.man}/Man): ${shareUrl}`
                 )}`}
                 target="_blank"
                 rel="noreferrer"
@@ -334,42 +387,95 @@ function CropDetailPage() {
             </Link>
           </div>
 
+          {/* 3-Unit Interactive Pricing & Basket Selector */}
           <div className="pt-4 border-t border-[#E8E3DA] space-y-3">
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold text-[#163020]">
-                ₹{crop.price_per_kg}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <span className="text-3xl font-extrabold text-[#163020]">
+                  ₹{formatNum(shownUnitRate)}
+                </span>
+                <span className="text-sm text-[#526056]">
+                  /{getUnitShortLabel(unit)}
+                </span>
+                {shownRetailRate > shownUnitRate && (
+                  <span className="text-sm text-slate-400 line-through">
+                    ₹{formatNum(shownRetailRate)}
+                  </span>
+                )}
+              </div>
+
+              {qualifiesBulk && (
+                <span className="px-2.5 py-1 rounded-full bg-blue-100 text-[#1E3A5F] text-[11px] font-extrabold">
+                  Wholesale -12% Applied
+                </span>
+              )}
+            </div>
+
+            <div className="text-xs font-semibold text-[#526056] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                ₹{tiers.kg}/kg • ₹{tiers.man}/Man • ₹{tiers.quintal}/Qtl
               </span>
-              <span className="text-sm text-[#526056]">/kg</span>
-              <span className="text-sm text-slate-400 line-through">
-                ₹{crop.retail_price_per_kg}
-              </span>
-              <span className="ml-auto text-xs font-semibold text-[#526056]">
-                Stock: <strong>{crop.stock_kg} kg</strong>
+              <span>
+                Stock:{' '}
+                <strong className="text-[#163020]">
+                  {formatWeightSmart(maxQtyKg)}
+                </strong>
               </span>
             </div>
 
+            {/* Unit Switcher */}
+            <div className="flex items-center gap-1 bg-[#EFECE6] p-1 rounded-xl border border-[#E8E3DA]">
+              {UNIT_LIST.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => handleUnitChange(u.id)}
+                  className={`flex-1 min-h-9 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+                    unit === u.id
+                      ? 'bg-[#163020] text-white'
+                      : 'text-[#526056] hover:text-[#163020]'
+                  }`}
+                >
+                  {u.id === 'kg'
+                    ? 'kg (1)'
+                    : u.id === 'man'
+                    ? 'Man (20 kg)'
+                    : 'Quintal (100 kg)'}
+                </button>
+              ))}
+            </div>
+
             <div className="flex items-center gap-3">
-              <input
-                type="number"
-                min={minQty}
-                max={maxQty}
-                value={qty}
-                onChange={(e) =>
-                  setQty(
-                    Math.max(minQty, Math.min(maxQty || minQty, Number(e.target.value)))
-                  )
-                }
-                className="w-24 min-h-12 px-3 border border-[#D8D2C5] rounded-xl text-sm font-bold text-center bg-white"
-              />
+              <div className="relative w-28">
+                <input
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  value={qtyInput}
+                  onChange={(e) => setQtyInput(e.target.value)}
+                  className="w-full min-h-12 px-3 border border-[#D8D2C5] rounded-xl text-sm font-bold text-center bg-white"
+                />
+              </div>
               <button
                 type="button"
-                disabled={maxQty <= 0}
-                onClick={() => addToCart(crop, qty)}
-                className="flex-1 min-h-12 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm shadow-xs cursor-pointer disabled:bg-slate-300"
+                disabled={maxQtyKg <= 0}
+                onClick={handleAdd}
+                className="flex-1 min-h-12 px-4 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm shadow-xs cursor-pointer disabled:bg-slate-300"
               >
-                Add {qty} kg to Basket — ₹{qty * Number(crop.price_per_kg)}
+                Add {formatNum(qtyInput || 0)} {getUnitShortLabel(unit)} — ₹
+                {lineTotal}
               </button>
             </div>
+
+            {qtyKg > 0 && (
+              <div className="text-[11px] text-[#526056] font-semibold">
+                Selected weight:{' '}
+                <strong className="text-[#163020]">
+                  {formatWeightSmart(qtyKg)}
+                </strong>
+                {minQtyKg > 1 && ` • Min order: ${formatWeightSmart(minQtyKg)}`}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -561,7 +667,7 @@ function FarmStorefrontPage() {
   )
 }
 
-// ---------------- ADMIN MODERATION CONSOLE (FIX 3: TABS + UNAPPROVE) ----------------
+// ---------------- ADMIN MODERATION CONSOLE (TABS + UNAPPROVE) ----------------
 function AdminPage() {
   const {
     isAdmin,
@@ -576,7 +682,7 @@ function AdminPage() {
     notify,
   } = useApp()
 
-  const [activeTab, setActiveTab] = useState('Pending') // 'Pending' | 'Approved' | 'Rejected'
+  const [activeTab, setActiveTab] = useState('Pending')
   const [adminSearch, setAdminSearch] = useState('')
   const [busyCropId, setBusyCropId] = useState(null)
 
@@ -657,7 +763,11 @@ function AdminPage() {
     )
   })
 
-  const totalRevenue = orders.reduce((s, o) => s + Number(o.total_price || 0), 0)
+  const activeOrders = orders.filter((o) => o.order_status !== 'Cancelled')
+  const totalRevenue = activeOrders.reduce(
+    (s, o) => s + Number(o.total_price || 0),
+    0
+  )
 
   return (
     <div className="space-y-6 pb-20 md:pb-6">
@@ -682,7 +792,7 @@ function AdminPage() {
         {[
           { label: t.pendingApprovals, value: pendingCrops.length },
           { label: 'Live Approved', value: approvedCrops.length },
-          { label: t.totalOrders, value: orders.length },
+          { label: 'Active Orders', value: activeOrders.length },
           { label: t.totalRevenue, value: `₹${totalRevenue}` },
         ].map((k, idx) => (
           <div
@@ -745,6 +855,7 @@ function AdminPage() {
           <div className="space-y-3">
             {filteredQueue.map((c) => {
               const busy = busyCropId === c.id
+              const tiers = getPriceTiers(c.price_per_kg)
               return (
                 <div
                   key={c.id}
@@ -774,9 +885,9 @@ function AdminPage() {
                       <div className="text-xs text-[#526056]">
                         {c.farmer_name} • {c.village}, {c.taluka} •{' '}
                         <strong className="text-[#163020]">
-                          ₹{c.price_per_kg}/kg
+                          ₹{tiers.kg}/kg (₹{tiers.man}/Man)
                         </strong>{' '}
-                        • Stock: {c.stock_kg} kg
+                        • Stock: {formatWeightSmart(c.stock_kg)}
                       </div>
                     </div>
                   </div>

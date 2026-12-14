@@ -5,6 +5,19 @@ import { useApp } from '../context/AppContext'
 import { getLocalizedCropName } from '../translations'
 import { detectGpsLocation, cleanPhone, isValidPhone } from '../utils/geo'
 import {
+  UNIT_LIST,
+  getUnitShortLabel,
+  toKg,
+  fromKg,
+  priceToPerKg,
+  priceFromPerKg,
+  formatNum,
+  formatWeightSmart,
+  getPriceTiers,
+  getWholesalePricePerKg,
+  round2,
+} from '../utils/units'
+import {
   Camera,
   Navigation,
   Plus,
@@ -27,6 +40,8 @@ import {
   Sprout,
   ChevronDown,
   ChevronUp,
+  Scale,
+  Save,
 } from 'lucide-react'
 
 const ORDER_STEPS = [
@@ -42,6 +57,7 @@ const OFFER_BADGE = {
   Countered: 'bg-blue-100 text-[#1E3A5F]',
   Declined: 'bg-rose-100 text-rose-800',
   Ordered: 'bg-[#EFECE6] text-[#163020]',
+  Cancelled: 'bg-slate-200 text-slate-700',
 }
 
 function compressImage(file) {
@@ -109,7 +125,7 @@ export default function FarmerDashboard() {
     farm_lon: '',
   })
 
-  // Harvest Form State (Only harvest-specific fields)
+  // Harvest Form State (Unit-Aware: kg / Man / Quintal)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [cropError, setCropError] = useState('')
@@ -117,10 +133,23 @@ export default function FarmerDashboard() {
   const [deletingCropId, setDeletingCropId] = useState(null)
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
 
+  // Inline Stock & Price Editor State
+  const [editingCropId, setEditingCropId] = useState(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState('')
+  const [editForm, setEditForm] = useState({
+    unit: 'kg',
+    price: '',
+    retailPrice: '',
+    stock: '',
+    minOrder: '',
+  })
+
   // Live Bulk Offers State
   const [bulkOffers, setBulkOffers] = useState([])
   const [loadingOffers, setLoadingOffers] = useState(false)
   const [counteringId, setCounteringId] = useState(null)
+  const [counterUnit, setCounterUnit] = useState('kg')
   const [counterPrice, setCounterPrice] = useState('')
   const [counterNote, setCounterNote] = useState('')
   const [updatingOfferId, setUpdatingOfferId] = useState(null)
@@ -132,10 +161,11 @@ export default function FarmerDashboard() {
     crop_name_gu: '',
     crop_name_hi: '',
     category: 'Fruits',
-    price_per_kg: '',
-    retail_price_per_kg: '',
-    stock_kg: '',
-    min_order_kg: 1,
+    unit: 'kg',
+    price_in_unit: '',
+    retail_price_in_unit: '',
+    stock_in_unit: '',
+    min_order_in_unit: '1',
     quality_grade: 'Grade A - Farm Fresh',
     farming_method: 'Natural / Zero-Chemical',
     next_harvest_date: todayStr,
@@ -157,7 +187,8 @@ export default function FarmerDashboard() {
   useEffect(() => {
     if (!profile) return
     setFarmForm({
-      farm_name: profile.farm_name || profile.business_name || profile.full_name || '',
+      farm_name:
+        profile.farm_name || profile.business_name || profile.full_name || '',
       phone: cleanPhone(profile.phone || ''),
       farm_bio: profile.farm_bio || '',
       farm_village: profile.farm_village || '',
@@ -219,7 +250,9 @@ export default function FarmerDashboard() {
           )}
         </div>
         <h2 className="font-editorial text-2xl font-extrabold text-[#163020]">
-          {sessionUser ? 'Activate Your Farmer Studio' : 'Farmer Studio Restricted'}
+          {sessionUser
+            ? 'Activate Your Farmer Studio'
+            : 'Farmer Studio Restricted'}
         </h2>
         <p className="text-sm text-[#526056]">
           {sessionUser
@@ -255,6 +288,53 @@ export default function FarmerDashboard() {
     )
   }
 
+  // Auto-convert Add Harvest inputs when farmer switches kg <-> Man <-> Quintal
+  const handleFormUnitChange = (nextUnit) => {
+    const oldUnit = form.unit
+    if (oldUnit === nextUnit) return
+    const convertPrice = (val) =>
+      val === '' || Number(val) <= 0
+        ? val
+        : formatNum(priceFromPerKg(priceToPerKg(val, oldUnit), nextUnit))
+    const convertQty = (val) =>
+      val === '' || Number(val) <= 0
+        ? val
+        : formatNum(fromKg(toKg(val, oldUnit), nextUnit))
+
+    setForm((prev) => ({
+      ...prev,
+      unit: nextUnit,
+      price_in_unit: convertPrice(prev.price_in_unit),
+      retail_price_in_unit: convertPrice(prev.retail_price_in_unit),
+      stock_in_unit: convertQty(prev.stock_in_unit),
+      min_order_in_unit: convertQty(prev.min_order_in_unit),
+    }))
+  }
+
+  // Live canonical preview calculations for Add Harvest form
+  const previewPriceKg =
+    Number(form.price_in_unit) > 0
+      ? priceToPerKg(form.price_in_unit, form.unit)
+      : 0
+  const previewRetailKg =
+    Number(form.retail_price_in_unit) > 0
+      ? priceToPerKg(form.retail_price_in_unit, form.unit)
+      : 0
+  const previewStockKg =
+    Number(form.stock_in_unit) > 0 ? toKg(form.stock_in_unit, form.unit) : 0
+  const previewMinKg =
+    Number(form.min_order_in_unit) > 0
+      ? toKg(form.min_order_in_unit, form.unit)
+      : 0
+  const previewTiers = getPriceTiers(previewPriceKg)
+  const previewWholesaleKg = getWholesalePricePerKg(previewPriceKg)
+  const previewWholesaleTiers = getPriceTiers(previewWholesaleKg)
+  const previewSavingsPct =
+    previewRetailKg > previewPriceKg && previewPriceKg > 0
+      ? Math.round(((previewRetailKg - previewPriceKg) / previewRetailKg) * 100)
+      : 0
+  const unitShort = getUnitShortLabel(form.unit)
+
   // Auto-GPS + Reverse Geocoding for Permanent Farm Profile
   const handleAutoDetectFarmGps = async () => {
     setProfileError('')
@@ -271,7 +351,9 @@ export default function FarmerDashboard() {
         farm_lon: loc.lon,
       }))
       if (loc.lookupFailed) {
-        notify('GPS coordinates captured! Please confirm village, taluka, and district.')
+        notify(
+          'GPS coordinates captured! Please confirm village, taluka, and district.'
+        )
       } else {
         notify(`Location filled: ${loc.village || loc.taluka}, ${loc.district}`)
       }
@@ -283,7 +365,6 @@ export default function FarmerDashboard() {
     }
   }
 
-  // Save Permanent Farm Profile once + sync active farm crops
   const handleSaveFarmProfile = async (e) => {
     e.preventDefault()
     setProfileError('')
@@ -312,8 +393,14 @@ export default function FarmerDashboard() {
       )
       return
     }
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) {
-      setProfileError('Please tap "Auto-Detect Farm Location via GPS" so nearby buyers can find your farm.')
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      (lat === 0 && lon === 0)
+    ) {
+      setProfileError(
+        'Please tap "Auto-Detect Farm Location via GPS" so nearby buyers can find your farm.'
+      )
       return
     }
 
@@ -343,7 +430,6 @@ export default function FarmerDashboard() {
       return
     }
 
-    // Keep farmer's existing crop listings synced with their updated farm profile
     await supabase
       .from('crops')
       .update({
@@ -401,39 +487,47 @@ export default function FarmerDashboard() {
     setCropError('')
 
     if (!isFarmProfileReady) {
-      setCropError('Please complete and save your 1-time Farm Profile above first.')
+      setCropError(
+        'Please complete and save your 1-time Farm Profile above first.'
+      )
       return
     }
 
     const cropName = form.crop_name.trim()
-    const farmPrice = Number(form.price_per_kg)
-    const retailPrice = Number(form.retail_price_per_kg)
-    const stock = Number(form.stock_kg)
-    const minOrder = Number(form.min_order_kg)
+    const farmPriceKg = priceToPerKg(form.price_in_unit, form.unit)
+    const retailPriceKg = priceToPerKg(form.retail_price_in_unit, form.unit)
+    const stockKg = toKg(form.stock_in_unit, form.unit)
+    const minOrderKg = toKg(form.min_order_in_unit, form.unit)
     const desc = form.description.trim()
 
     if (cropName.length < 2) {
       setCropError('Enter a valid Crop Name.')
       return
     }
-    if (!Number.isFinite(farmPrice) || farmPrice <= 0) {
-      setCropError('Direct Farm Price must be greater than ₹0.')
+    if (!Number.isFinite(farmPriceKg) || farmPriceKg <= 0) {
+      setCropError(`Direct Farm Price per ${unitShort} must be greater than ₹0.`)
       return
     }
-    if (!Number.isFinite(retailPrice) || retailPrice < farmPrice) {
-      setCropError('Retail Market Price must be equal to or higher than your Direct Farm Price.')
+    if (!Number.isFinite(retailPriceKg) || retailPriceKg < farmPriceKg) {
+      setCropError(
+        'Market / Retail Price must be equal to or higher than your Direct Farm Price.'
+      )
       return
     }
-    if (!Number.isFinite(stock) || stock <= 0) {
-      setCropError('Available Stock (kg) must be greater than 0.')
+    if (!Number.isFinite(stockKg) || stockKg < 1) {
+      setCropError('Available Stock must be at least 1 kg.')
       return
     }
-    if (!Number.isFinite(minOrder) || minOrder < 1 || minOrder > stock) {
-      setCropError('Minimum Order (kg) must be between 1 and Available Stock.')
+    if (!Number.isFinite(minOrderKg) || minOrderKg < 1 || minOrderKg > stockKg) {
+      setCropError(
+        `Minimum Order must be at least 1 kg and cannot exceed Available Stock (${formatNum(stockKg)} kg).`
+      )
       return
     }
     if (!form.pickup_available && !form.delivery_available) {
-      setCropError('Enable at least one option: Farm-Gate Pickup or Scheduled Delivery.')
+      setCropError(
+        'Enable at least one option: Farm-Gate Pickup or Scheduled Delivery.'
+      )
       return
     }
 
@@ -448,10 +542,11 @@ export default function FarmerDashboard() {
         crop_name_gu: form.crop_name_gu.trim() || cropName,
         crop_name_hi: form.crop_name_hi.trim() || cropName,
         category: form.category,
-        price_per_kg: farmPrice,
-        retail_price_per_kg: retailPrice,
-        stock_kg: stock,
-        min_order_kg: minOrder,
+        preferred_unit: form.unit,
+        price_per_kg: farmPriceKg,
+        retail_price_per_kg: retailPriceKg,
+        stock_kg: stockKg,
+        min_order_kg: minOrderKg,
         quality_grade: form.quality_grade.trim() || 'Grade A - Farm Fresh',
         farming_method: form.farming_method,
         next_harvest_date: form.next_harvest_date || todayStr,
@@ -475,20 +570,111 @@ export default function FarmerDashboard() {
       return
     }
 
-    notify('Harvest submitted for Admin approval!')
+    notify(
+      `Harvest submitted (${formatWeightSmart(stockKg)} @ ₹${formatNum(farmPriceKg)}/kg) for Admin approval!`
+    )
     setForm((prev) => ({
       ...prev,
       crop_name: '',
       crop_name_gu: '',
       crop_name_hi: '',
-      price_per_kg: '',
-      retail_price_per_kg: '',
-      stock_kg: '',
-      min_order_kg: 1,
+      price_in_unit: '',
+      retail_price_in_unit: '',
+      stock_in_unit: '',
+      min_order_in_unit: prev.unit === 'kg' ? '1' : '1',
       image_url: '',
       description: '',
     }))
     setShowLocalNames(false)
+    fetchAllData()
+  }
+
+  // Inline Edit Helpers for Listed Crops
+  const startEditCrop = (crop) => {
+    const unit = crop.preferred_unit || 'kg'
+    setEditingCropId(crop.id)
+    setEditError('')
+    setEditForm({
+      unit,
+      price: formatNum(priceFromPerKg(crop.price_per_kg, unit)),
+      retailPrice: formatNum(priceFromPerKg(crop.retail_price_per_kg, unit)),
+      stock: formatNum(fromKg(crop.stock_kg, unit)),
+      minOrder: formatNum(fromKg(crop.min_order_kg || 1, unit)),
+    })
+  }
+
+  const handleEditUnitChange = (nextUnit) => {
+    const oldUnit = editForm.unit
+    if (oldUnit === nextUnit) return
+    const convertPrice = (val) =>
+      val === '' || Number(val) < 0
+        ? val
+        : formatNum(priceFromPerKg(priceToPerKg(val, oldUnit), nextUnit))
+    const convertQty = (val) =>
+      val === '' || Number(val) < 0
+        ? val
+        : formatNum(fromKg(toKg(val, oldUnit), nextUnit))
+
+    setEditForm((prev) => ({
+      unit: nextUnit,
+      price: convertPrice(prev.price),
+      retailPrice: convertPrice(prev.retailPrice),
+      stock: convertQty(prev.stock),
+      minOrder: convertQty(prev.minOrder),
+    }))
+  }
+
+  const handleSaveInlineEdit = async (crop) => {
+    setEditError('')
+    const priceKg = priceToPerKg(editForm.price, editForm.unit)
+    const retailKg = priceToPerKg(editForm.retailPrice, editForm.unit)
+    const stockKg = toKg(editForm.stock, editForm.unit)
+    const minKg = toKg(editForm.minOrder, editForm.unit)
+
+    if (!Number.isFinite(priceKg) || priceKg <= 0) {
+      setEditError('Direct Farm Price must be greater than ₹0.')
+      return
+    }
+    if (!Number.isFinite(retailKg) || retailKg < priceKg) {
+      setEditError('Market Price must be equal to or higher than Direct Farm Price.')
+      return
+    }
+    if (!Number.isFinite(stockKg) || stockKg < 0) {
+      setEditError('Stock cannot be negative.')
+      return
+    }
+    if (!Number.isFinite(minKg) || minKg < 1) {
+      setEditError('Minimum Order must be at least 1 kg.')
+      return
+    }
+    if (stockKg > 0 && minKg > stockKg) {
+      setEditError('Minimum Order cannot be greater than available Stock.')
+      return
+    }
+
+    setSavingEdit(true)
+    const { error } = await supabase
+      .from('crops')
+      .update({
+        preferred_unit: editForm.unit,
+        price_per_kg: priceKg,
+        retail_price_per_kg: retailKg,
+        stock_kg: stockKg,
+        min_order_kg: minKg,
+      })
+      .eq('id', crop.id)
+
+    setSavingEdit(false)
+    if (error) {
+      setEditError(error.message)
+      notify('Could not update listing: ' + error.message, 'error')
+      return
+    }
+
+    setEditingCropId(null)
+    notify(
+      `Updated ${crop.crop_name}: ₹${formatNum(priceKg)}/kg • ${formatWeightSmart(stockKg)}`
+    )
     fetchAllData()
   }
 
@@ -520,15 +706,28 @@ export default function FarmerDashboard() {
     fetchAllData()
   }
 
+  const handleCounterUnitSwitch = (nextUnit) => {
+    if (nextUnit === counterUnit) return
+    if (counterPrice && Number(counterPrice) > 0) {
+      const perKg = priceToPerKg(counterPrice, counterUnit)
+      setCounterPrice(formatNum(priceFromPerKg(perKg, nextUnit)))
+    }
+    setCounterUnit(nextUnit)
+  }
+
   const handleOfferDecision = async (
     offer,
     status,
-    customPrice = null,
+    customPriceInUnit = null,
     note = ''
   ) => {
-    if (status === 'Countered' && (!Number(customPrice) || Number(customPrice) <= 0)) {
-      notify('Enter a valid counter price per kg.', 'error')
-      return
+    let counterPerKg = null
+    if (status === 'Countered') {
+      counterPerKg = priceToPerKg(customPriceInUnit, counterUnit)
+      if (!Number.isFinite(counterPerKg) || counterPerKg <= 0) {
+        notify('Enter a valid counter price.', 'error')
+        return
+      }
     }
 
     setUpdatingOfferId(offer.id)
@@ -538,7 +737,7 @@ export default function FarmerDashboard() {
       updated_at: new Date().toISOString(),
     }
     if (status === 'Countered') {
-      payload.counter_price_per_kg = Number(customPrice)
+      payload.counter_price_per_kg = counterPerKg
     }
 
     const { error } = await supabase
@@ -552,7 +751,11 @@ export default function FarmerDashboard() {
       return
     }
 
-    notify(`Bulk offer marked as ${status}!`)
+    notify(
+      status === 'Countered'
+        ? `Counter sent: ₹${formatNum(counterPerKg)}/kg (₹${formatNum(round2(counterPerKg * 20))}/Man)`
+        : `Bulk offer marked as ${status}!`
+    )
     setCounteringId(null)
     setCounterPrice('')
     setCounterNote('')
@@ -560,7 +763,8 @@ export default function FarmerDashboard() {
   }
 
   const copyFarmLink = () => {
-    const ref = profile?.farm_code || encodeURIComponent(profile?.farm_name || '')
+    const ref =
+      profile?.farm_code || encodeURIComponent(profile?.farm_name || '')
     const url = `${window.location.origin}/farm/${ref}`
     navigator.clipboard?.writeText(url)
     notify(`Copied storefront link (${profile?.farm_code || 'Farm'})!`)
@@ -687,7 +891,9 @@ export default function FarmerDashboard() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8E3DA] pb-3.5">
             <div>
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#D96B27]">
-                {isFarmProfileReady ? 'Update Farm Details' : 'Step 1 • Required Once'}
+                {isFarmProfileReady
+                  ? 'Update Farm Details'
+                  : 'Step 1 • Required Once'}
               </span>
               <h2 className="font-editorial text-xl font-extrabold text-[#163020]">
                 Permanent Farm Profile &amp; GPS Location
@@ -892,15 +1098,22 @@ export default function FarmerDashboard() {
 
         {bulkOffers.length === 0 ? (
           <p className="text-sm text-[#526056]">
-            No wholesale bids yet. List <strong>20+ kg</strong> of stock below
-            to appear automatically on the Bulk Trade Exchange.
+            No wholesale bids yet. List <strong>20+ kg (1+ Man)</strong> of
+            stock below to appear automatically on the Bulk Trade Exchange.
           </p>
         ) : (
           <div className="space-y-3">
             {bulkOffers.map((offer) => {
               const isCountering = counteringId === offer.id
               const busy = updatingOfferId === offer.id
-              const locked = offer.status === 'Ordered'
+              const locked =
+                offer.status === 'Ordered' || offer.status === 'Cancelled'
+              const bidTiers = getPriceTiers(offer.offered_price_per_kg)
+              const counterPreviewKg =
+                Number(counterPrice) > 0
+                  ? priceToPerKg(counterPrice, counterUnit)
+                  : 0
+
               return (
                 <div
                   key={offer.id}
@@ -910,8 +1123,7 @@ export default function FarmerDashboard() {
                     <div className="space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-sm text-[#163020]">
-                          {offer.crop_name} — {offer.quantity_kg} kg @ ₹
-                          {offer.offered_price_per_kg}/kg
+                          {offer.crop_name} — {formatWeightSmart(offer.quantity_kg)}
                         </span>
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
@@ -922,6 +1134,10 @@ export default function FarmerDashboard() {
                           {offer.status}
                         </span>
                       </div>
+                      <div className="text-xs font-bold text-[#1E3A5F]">
+                        Offer Rate: ₹{bidTiers.kg}/kg • ₹{bidTiers.man}/Man • ₹
+                        {bidTiers.quintal}/Quintal
+                      </div>
                       <div className="text-xs text-[#526056]">
                         Buyer:{' '}
                         <strong className="text-[#163020]">
@@ -930,11 +1146,15 @@ export default function FarmerDashboard() {
                         {offer.buyer_business ? ` (${offer.buyer_business})` : ''}
                         {offer.buyer_phone ? ` • ${offer.buyer_phone}` : ''}
                       </div>
-                      <div className="text-xs font-extrabold text-[#1E3A5F]">
-                        Total Bid Value: ₹{offer.total_offer_amount}
+                      <div className="text-xs font-extrabold text-[#163020]">
+                        Total Bid Value: ₹
+                        {Math.round(
+                          Number(offer.quantity_kg) *
+                            Number(offer.offered_price_per_kg)
+                        )}
                         {offer.status === 'Countered' &&
                         offer.counter_price_per_kg
-                          ? ` • Your Counter: ₹${offer.counter_price_per_kg}/kg`
+                          ? ` • Your Counter: ₹${formatNum(offer.counter_price_per_kg)}/kg (₹${formatNum(round2(Number(offer.counter_price_per_kg) * 20))}/Man)`
                           : ''}
                       </div>
                       {offer.buyer_note && (
@@ -948,7 +1168,7 @@ export default function FarmerDashboard() {
                       {offer.buyer_phone && (
                         <a
                           href={`https://wa.me/91${cleanPhone(offer.buyer_phone)}?text=${encodeURIComponent(
-                            `Namaste ${offer.buyer_name}! Regarding your Agro Setu bulk offer for ${offer.crop_name} (${offer.quantity_kg} kg @ ₹${offer.offered_price_per_kg}/kg).`
+                            `Namaste ${offer.buyer_name}! Regarding your Agro Setu bulk offer for ${offer.crop_name} (${formatWeightSmart(offer.quantity_kg)} @ ₹${bidTiers.kg}/kg / ₹${bidTiers.man}/Man).`
                           )}`}
                           target="_blank"
                           rel="noreferrer"
@@ -980,7 +1200,10 @@ export default function FarmerDashboard() {
                             disabled={busy}
                             onClick={() => {
                               setCounteringId(isCountering ? null : offer.id)
-                              setCounterPrice(String(offer.offered_price_per_kg))
+                              setCounterUnit('kg')
+                              setCounterPrice(
+                                formatNum(offer.offered_price_per_kg)
+                              )
                               setCounterNote('')
                             }}
                             className="min-h-9 px-3 rounded-xl bg-white border border-[#1E3A5F] text-[#1E3A5F] hover:bg-blue-50 text-xs font-bold flex items-center gap-1 cursor-pointer"
@@ -1004,37 +1227,67 @@ export default function FarmerDashboard() {
                   </div>
 
                   {isCountering && !locked && (
-                    <div className="pt-3 border-t border-[#E8E3DA] flex flex-wrap items-center gap-2">
-                      <input
-                        type="number"
-                        min="1"
-                        placeholder="Counter ₹/kg"
-                        value={counterPrice}
-                        onChange={(e) => setCounterPrice(e.target.value)}
-                        className="w-32 min-h-10 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs font-bold"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Short note (e.g., Farm-gate pickup only)"
-                        value={counterNote}
-                        onChange={(e) => setCounterNote(e.target.value)}
-                        className="flex-1 min-w-44 min-h-10 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs"
-                      />
-                      <button
-                        type="button"
-                        disabled={busy || !counterPrice}
-                        onClick={() =>
-                          handleOfferDecision(
-                            offer,
-                            'Countered',
-                            counterPrice,
-                            counterNote
-                          )
-                        }
-                        className="min-h-10 px-4 rounded-xl bg-[#1E3A5F] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-                      >
-                        {busy ? 'Sending...' : 'Send Counter'}
-                      </button>
+                    <div className="pt-3 border-t border-[#E8E3DA] space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={counterUnit}
+                          onChange={(e) =>
+                            handleCounterUnitSwitch(e.target.value)
+                          }
+                          className="min-h-10 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs font-bold text-[#163020]"
+                        >
+                          {UNIT_LIST.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              ₹ / {u.shortLabel}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.01"
+                          placeholder={`Counter ₹/${getUnitShortLabel(counterUnit)}`}
+                          value={counterPrice}
+                          onChange={(e) => setCounterPrice(e.target.value)}
+                          className="w-36 min-h-10 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs font-bold"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Short note (e.g., Farm-gate pickup only)"
+                          value={counterNote}
+                          onChange={(e) => setCounterNote(e.target.value)}
+                          className="flex-1 min-w-44 min-h-10 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || !counterPrice}
+                          onClick={() =>
+                            handleOfferDecision(
+                              offer,
+                              'Countered',
+                              counterPrice,
+                              counterNote
+                            )
+                          }
+                          className="min-h-10 px-4 rounded-xl bg-[#1E3A5F] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                        >
+                          {busy ? 'Sending...' : 'Send Counter'}
+                        </button>
+                      </div>
+                      {counterPreviewKg > 0 && (
+                        <div className="text-[11px] font-semibold text-[#1E3A5F]">
+                          Auto-Calculated: ₹{formatNum(counterPreviewKg)}/kg • ₹
+                          {formatNum(round2(counterPreviewKg * 20))}/Man • ₹
+                          {formatNum(round2(counterPreviewKg * 100))}/Quintal •
+                          Total for {formatNum(offer.quantity_kg)} kg:{' '}
+                          <strong>
+                            ₹
+                            {Math.round(
+                              Number(offer.quantity_kg) * counterPreviewKg
+                            )}
+                          </strong>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1044,23 +1297,47 @@ export default function FarmerDashboard() {
         )}
       </section>
 
-      {/* FAST HARVEST LISTING FORM (ONLY NECESSARY HARVEST FIELDS) */}
+      {/* FAST 3-UNIT HARVEST LISTING FORM */}
       <form
         onSubmit={handleSubmitCrop}
         className={`bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-5 ${
-          !isFarmProfileReady ? 'opacity-60 pointer-events-none select-none' : ''
+          !isFarmProfileReady
+            ? 'opacity-60 pointer-events-none select-none'
+            : ''
         }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E3DA] pb-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8E3DA] pb-3.5">
           <div>
             <h2 className="font-editorial text-xl font-extrabold text-[#163020] flex items-center gap-2">
               <Plus className="w-5 h-5 text-[#D96B27]" />
               {t.addNewCrop}
             </h2>
             <p className="text-xs text-[#526056] mt-0.5">
-              Farm name, phone, village, and GPS are attached automatically from
-              your saved Farm Profile.
+              Enter weight &amp; price in kg, Man (20 kg), or Quintal (100 kg) —
+              all other units calculate automatically.
             </p>
+          </div>
+
+          {/* 3-Unit Toggle */}
+          <div className="flex items-center gap-1 bg-[#EFECE6] p-1 rounded-xl border border-[#E8E3DA]">
+            {UNIT_LIST.map((u) => (
+              <button
+                key={u.id}
+                type="button"
+                onClick={() => handleFormUnitChange(u.id)}
+                className={`min-h-9 px-3 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                  form.unit === u.id
+                    ? 'bg-[#163020] text-white shadow-xs'
+                    : 'text-[#526056] hover:text-[#163020]'
+                }`}
+              >
+                {u.id === 'kg'
+                  ? 'kg (1)'
+                  : u.id === 'man'
+                  ? 'Man (20 kg)'
+                  : 'Quintal (100 kg)'}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -1089,8 +1366,8 @@ export default function FarmerDashboard() {
               Upload Real Harvest Photo (Phone Camera or Gallery)
             </div>
             <p className="text-xs text-[#526056]">
-              Listings with real farm photos get 3x more direct orders. Auto-compressed
-              for fast mobile uploads.
+              Listings with real farm photos get 3x more direct orders.
+              Auto-compressed for fast mobile uploads.
             </p>
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
               <label className="min-h-10 px-4 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs">
@@ -1180,16 +1457,23 @@ export default function FarmerDashboard() {
 
           <div>
             <label className="block text-[11px] font-bold text-[#526056] mb-1">
-              Your Direct Farm Price (₹/kg) *
+              Your Direct Farm Price (₹ / {unitShort}) *
             </label>
             <input
               required
               type="number"
-              min="1"
-              placeholder="e.g., 60"
-              value={form.price_per_kg}
+              step="any"
+              min="0.01"
+              placeholder={
+                form.unit === 'kg'
+                  ? 'e.g., 60'
+                  : form.unit === 'man'
+                  ? 'e.g., 1200'
+                  : 'e.g., 6000'
+              }
+              value={form.price_in_unit}
               onChange={(e) =>
-                setForm({ ...form, price_per_kg: e.target.value })
+                setForm({ ...form, price_in_unit: e.target.value })
               }
               className={inputClass}
             />
@@ -1197,16 +1481,23 @@ export default function FarmerDashboard() {
 
           <div>
             <label className="block text-[11px] font-bold text-[#526056] mb-1">
-              Market / Retail Price (₹/kg) *
+              Market / Retail Price (₹ / {unitShort}) *
             </label>
             <input
               required
               type="number"
-              min="1"
-              placeholder="e.g., 85"
-              value={form.retail_price_per_kg}
+              step="any"
+              min="0.01"
+              placeholder={
+                form.unit === 'kg'
+                  ? 'e.g., 85'
+                  : form.unit === 'man'
+                  ? 'e.g., 1700'
+                  : 'e.g., 8500'
+              }
+              value={form.retail_price_in_unit}
               onChange={(e) =>
-                setForm({ ...form, retail_price_per_kg: e.target.value })
+                setForm({ ...form, retail_price_in_unit: e.target.value })
               }
               className={inputClass}
             />
@@ -1215,29 +1506,33 @@ export default function FarmerDashboard() {
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] font-bold text-[#526056] mb-1">
-                Stock (kg) *
+                Stock ({unitShort}) *
               </label>
               <input
                 required
                 type="number"
-                min="1"
-                placeholder="20+ Bulk"
-                value={form.stock_kg}
-                onChange={(e) => setForm({ ...form, stock_kg: e.target.value })}
+                step="any"
+                min="0.01"
+                placeholder={form.unit === 'kg' ? '20+ Bulk' : 'e.g., 10'}
+                value={form.stock_in_unit}
+                onChange={(e) =>
+                  setForm({ ...form, stock_in_unit: e.target.value })
+                }
                 className={inputClass}
               />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-[#526056] mb-1">
-                Min Order *
+                Min ({unitShort}) *
               </label>
               <input
                 required
                 type="number"
-                min="1"
-                value={form.min_order_kg}
+                step="any"
+                min="0.01"
+                value={form.min_order_in_unit}
                 onChange={(e) =>
-                  setForm({ ...form, min_order_kg: e.target.value })
+                  setForm({ ...form, min_order_in_unit: e.target.value })
                 }
                 className={inputClass}
               />
@@ -1286,6 +1581,72 @@ export default function FarmerDashboard() {
             </button>
           </div>
         </div>
+
+        {/* LIVE AUTOMATIC 3-UNIT PRICING & WEIGHT PREVIEW */}
+        {(previewPriceKg > 0 || previewStockKg > 0) && (
+          <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-extrabold text-[#163020] flex items-center gap-1.5">
+                <Scale className="w-4 h-4 text-[#D96B27]" />
+                Automatic Multi-Unit Summary
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {previewSavingsPct > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#D96B27]/15 text-[#D96B27] font-extrabold">
+                    Buyer Saves {previewSavingsPct}%
+                  </span>
+                )}
+                {previewStockKg >= 20 && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-[#1E3A5F] font-extrabold">
+                    Bulk Exchange Eligible (20+ kg)
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {previewPriceKg > 0 && (
+              <div className="grid sm:grid-cols-2 gap-2 pt-1">
+                <div className="p-2.5 rounded-xl bg-white border border-[#E8E3DA]">
+                  <div className="text-[11px] text-[#526056] font-semibold">
+                    Direct Farm Rate
+                  </div>
+                  <div className="font-extrabold text-[#163020] mt-0.5">
+                    ₹{previewTiers.kg}/kg • ₹{previewTiers.man}/Man • ₹
+                    {previewTiers.quintal}/Quintal
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-[#E8E3DA]">
+                  <div className="text-[11px] text-[#526056] font-semibold">
+                    Auto Wholesale Rate (-12% on 20+ kg)
+                  </div>
+                  <div className="font-extrabold text-[#1E3A5F] mt-0.5">
+                    ₹{previewWholesaleTiers.kg}/kg • ₹
+                    {previewWholesaleTiers.man}/Man • ₹
+                    {previewWholesaleTiers.quintal}/Quintal
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {previewStockKg > 0 && (
+              <div className="text-[#526056] font-semibold">
+                Stock:{' '}
+                <strong className="text-[#163020]">
+                  {formatWeightSmart(previewStockKg)}
+                </strong>
+                {previewMinKg > 0 && (
+                  <>
+                    {' '}
+                    • Min Order:{' '}
+                    <strong className="text-[#163020]">
+                      {formatWeightSmart(previewMinKg)}
+                    </strong>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {showLocalNames && (
           <div className="grid sm:grid-cols-2 gap-3.5 p-3.5 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA]">
@@ -1371,142 +1732,176 @@ export default function FarmerDashboard() {
           </p>
         ) : (
           <div className="space-y-3">
-            {incomingOrders.map((o) => (
-              <div
-                key={o.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA]"
-              >
-                <div className="space-y-0.5">
-                  <div className="font-bold text-[#163020] text-sm">
-                    {o.crop_name} — {o.quantity_kg} kg{' '}
-                    <span className="text-[#D96B27]">(₹{o.total_price})</span>
+            {incomingOrders.map((o) => {
+              const isCancelled = o.order_status === 'Cancelled'
+              return (
+                <div
+                  key={o.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA]"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-[#163020] text-sm flex flex-wrap items-center gap-2">
+                      <span>
+                        {o.crop_name} — {formatWeightSmart(o.quantity_kg)}{' '}
+                        <span className="text-[#D96B27]">
+                          (₹{o.total_price})
+                        </span>
+                      </span>
+                      {isCancelled && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-extrabold">
+                          Cancelled by Buyer
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[#526056]">
+                      Buyer:{' '}
+                      <strong className="text-[#163020]">
+                        {o.consumer_name}
+                      </strong>{' '}
+                      ({o.consumer_phone}) •{' '}
+                      <strong>
+                        {o.fulfillment_type || 'Scheduled Delivery'}
+                      </strong>
+                    </div>
+                    <div className="text-xs text-[#526056]">
+                      Address: {o.delivery_address} • Payment: {o.payment_mode}
+                    </div>
                   </div>
-                  <div className="text-xs text-[#526056]">
-                    Buyer:{' '}
-                    <strong className="text-[#163020]">{o.consumer_name}</strong>{' '}
-                    ({o.consumer_phone}) •{' '}
-                    <strong>{o.fulfillment_type || 'Scheduled Delivery'}</strong>
-                  </div>
-                  <div className="text-xs text-[#526056]">
-                    Address: {o.delivery_address} • Payment: {o.payment_mode}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {o.consumer_phone && (
+                      <a
+                        href={`https://wa.me/91${cleanPhone(o.consumer_phone)}?text=${encodeURIComponent(
+                          `Hello ${o.consumer_name}! Update from Agro Setu: Your order for ${o.crop_name} (${formatWeightSmart(o.quantity_kg)}) is currently "${o.order_status}".`
+                        )}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="min-h-10 px-3.5 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" /> WhatsApp Buyer
+                      </a>
+                    )}
+
+                    {!isCancelled && (
+                      <select
+                        disabled={updatingOrderId === o.id}
+                        value={o.order_status}
+                        onChange={(e) =>
+                          handleUpdateOrderStatus(o.id, e.target.value)
+                        }
+                        className="min-h-10 px-3 rounded-xl border border-[#D8D2C5] bg-white text-xs font-bold text-[#163020] disabled:opacity-60"
+                      >
+                        {ORDER_STEPS.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {o.consumer_phone && (
-                    <a
-                      href={`https://wa.me/91${cleanPhone(o.consumer_phone)}?text=${encodeURIComponent(
-                        `Hello ${o.consumer_name}! Update from Agro Setu: Your order for ${o.crop_name} (${o.quantity_kg} kg) is currently "${o.order_status}".`
-                      )}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="min-h-10 px-3.5 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" /> WhatsApp Buyer
-                    </a>
-                  )}
-
-                  <select
-                    disabled={updatingOrderId === o.id}
-                    value={o.order_status}
-                    onChange={(e) =>
-                      handleUpdateOrderStatus(o.id, e.target.value)
-                    }
-                    className="min-h-10 px-3 rounded-xl border border-[#D8D2C5] bg-white text-xs font-bold text-[#163020] disabled:opacity-60"
-                  >
-                    {ORDER_STEPS.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </section>
 
-      {/* MY LISTED CROPS TABLE */}
-      <section className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs">
-        <h2 className="font-editorial text-xl font-extrabold text-[#163020] mb-4 flex items-center gap-2">
-          <Package className="w-5 h-5 text-[#D96B27]" />
-          {t.myListedCrops} ({visibleCrops.length})
-        </h2>
+      {/* MY LISTED CROPS WITH INLINE STOCK & PRICE EDITOR */}
+      <section className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-4">
+        <div>
+          <h2 className="font-editorial text-xl font-extrabold text-[#163020] flex items-center gap-2">
+            <Package className="w-5 h-5 text-[#D96B27]" />
+            {t.myListedCrops} ({visibleCrops.length})
+          </h2>
+          <p className="text-xs text-[#526056] mt-0.5">
+            Update today&apos;s rate or restock directly in kg, Man, or Quintal
+            without deleting your listing or losing reviews.
+          </p>
+        </div>
 
         {visibleCrops.length === 0 ? (
           <p className="text-sm text-[#526056]">
-            You haven't listed any crops yet. Add your first harvest above!
+            You haven&apos;t listed any crops yet. Add your first harvest above!
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-[#FAF8F5] text-[#526056] text-xs uppercase border-b border-[#E8E3DA]">
-                <tr>
-                  <th className="p-3">Harvest</th>
-                  <th className="p-3">Location</th>
-                  <th className="p-3">Farm Price</th>
-                  <th className="p-3">Stock</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3 text-right">Delete</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E8E3DA]">
-                {visibleCrops.map((c) => (
-                  <tr key={c.id}>
-                    <td className="p-3">
-                      <div className="flex items-center gap-2.5">
-                        {c.image_url ? (
-                          <img
-                            src={c.image_url}
-                            alt={c.crop_name}
-                            className="w-10 h-10 rounded-xl object-cover border border-[#E8E3DA]"
-                          />
-                        ) : (
-                          <div className="w-10 h-10 rounded-xl bg-[#EFECE6] flex items-center justify-center text-lg">
-                            🌱
-                          </div>
-                        )}
-                        <div>
-                          <div className="font-bold text-[#163020]">
-                            {getLocalizedCropName(c, lang)}
-                          </div>
-                          <div className="text-xs text-[#526056]">
-                            {c.farming_method || c.quality_grade}
-                          </div>
+          <div className="space-y-3">
+            {visibleCrops.map((c) => {
+              const isEditing = editingCropId === c.id
+              const tiers = getPriceTiers(c.price_per_kg)
+              const editShort = getUnitShortLabel(editForm.unit)
+              const editPreviewKg =
+                Number(editForm.price) > 0
+                  ? priceToPerKg(editForm.price, editForm.unit)
+                  : 0
+              const editPreviewStockKg =
+                Number(editForm.stock) >= 0
+                  ? toKg(editForm.stock, editForm.unit)
+                  : 0
+
+              return (
+                <div
+                  key={c.id}
+                  className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#E8E3DA] space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {c.image_url ? (
+                        <img
+                          src={c.image_url}
+                          alt={c.crop_name}
+                          className="w-12 h-12 rounded-xl object-cover border border-[#E8E3DA] shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-[#EFECE6] flex items-center justify-center text-xl shrink-0">
+                          🌱
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#163020] text-sm flex flex-wrap items-center gap-1.5">
+                          <span>{getLocalizedCropName(c, lang)}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                              c.approval_status === 'Approved'
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : c.approval_status === 'Pending'
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {c.approval_status}
+                          </span>
+                          {Number(c.stock_kg) >= 20 && (
+                            <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#1E3A5F] text-[10px] font-extrabold">
+                              Bulk Eligible
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-bold text-[#163020] mt-0.5">
+                          ₹{tiers.kg}/kg • ₹{tiers.man}/Man • ₹{tiers.quintal}
+                          /Qtl
+                        </div>
+                        <div className="text-xs text-[#526056]">
+                          Stock:{' '}
+                          <strong className="text-[#163020]">
+                            {formatWeightSmart(c.stock_kg)}
+                          </strong>{' '}
+                          • Min: {formatWeightSmart(c.min_order_kg || 1)}
                         </div>
                       </div>
-                    </td>
-                    <td className="p-3 text-xs text-[#526056]">
-                      {c.village}, {c.taluka}
-                    </td>
-                    <td className="p-3 font-bold text-[#163020]">
-                      ₹{c.price_per_kg}/kg
-                    </td>
-                    <td className="p-3">
-                      <div className="font-semibold text-[#163020]">
-                        {c.stock_kg} kg
-                      </div>
-                      {Number(c.stock_kg) >= 20 && (
-                        <span className="inline-block text-[10px] font-extrabold text-[#1E3A5F] bg-blue-50 px-2 py-0.5 rounded-full mt-0.5">
-                          Bulk Eligible
-                        </span>
-                      )}
-                    </td>
-                    <td className="p-3">
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                          c.approval_status === 'Approved'
-                            ? 'bg-emerald-100 text-emerald-900'
-                            : c.approval_status === 'Pending'
-                            ? 'bg-amber-100 text-amber-900'
-                            : 'bg-rose-100 text-rose-800'
-                        }`}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isEditing ? setEditingCropId(null) : startEditCrop(c)
+                        }
+                        className="min-h-9 px-3 rounded-xl bg-white border border-[#D8D2C5] hover:border-[#163020] text-[#163020] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        {c.approval_status}
-                      </span>
-                    </td>
-                    <td className="p-3 text-right">
+                        <Edit3 className="w-3.5 h-3.5 text-[#D96B27]" />
+                        {isEditing ? 'Close' : 'Edit Stock / Price'}
+                      </button>
+
                       <button
                         type="button"
                         disabled={deletingCropId === c.id}
@@ -1520,11 +1915,145 @@ export default function FarmerDashboard() {
                           <Trash2 className="w-4 h-4" />
                         )}
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  </div>
+
+                  {/* Inline 3-Unit Stock & Price Editor */}
+                  {isEditing && (
+                    <div className="pt-3 border-t border-[#E8E3DA] space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-[#163020]">
+                          Quick Update Rate &amp; Stock
+                        </span>
+                        <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-[#E8E3DA]">
+                          {UNIT_LIST.map((u) => (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => handleEditUnitChange(u.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                                editForm.unit === u.id
+                                  ? 'bg-[#163020] text-white'
+                                  : 'text-[#526056]'
+                              }`}
+                            >
+                              {u.shortLabel}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {editError && (
+                        <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">
+                          {editError}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#526056] mb-1">
+                            Farm Price (₹/{editShort})
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0.01"
+                            value={editForm.price}
+                            onChange={(e) =>
+                              setEditForm({ ...editForm, price: e.target.value })
+                            }
+                            className="w-full min-h-10 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs font-bold text-[#163020]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#526056] mb-1">
+                            Market Price (₹/{editShort})
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0.01"
+                            value={editForm.retailPrice}
+                            onChange={(e) =>
+                              setEditForm({
+                                ...editForm,
+                                retailPrice: e.target.value,
+                              })
+                            }
+                            className="w-full min-h-10 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs font-bold text-[#163020]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#526056] mb-1">
+                            Stock ({editShort})
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={editForm.stock}
+                            onChange={(e) =>
+                              setEditForm({ ...editForm, stock: e.target.value })
+                            }
+                            className="w-full min-h-10 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs font-bold text-[#163020]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#526056] mb-1">
+                            Min Order ({editShort})
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0.01"
+                            value={editForm.minOrder}
+                            onChange={(e) =>
+                              setEditForm({
+                                ...editForm,
+                                minOrder: e.target.value,
+                              })
+                            }
+                            className="w-full min-h-10 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs font-bold text-[#163020]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="text-[#526056] font-semibold">
+                          Saves as:{' '}
+                          <strong className="text-[#163020]">
+                            ₹{formatNum(editPreviewKg)}/kg •{' '}
+                            {formatWeightSmart(editPreviewStockKg)}
+                          </strong>
+                        </span>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingCropId(null)}
+                            className="min-h-9 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs font-bold text-[#526056] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingEdit}
+                            onClick={() => handleSaveInlineEdit(c)}
+                            className="min-h-9 px-4 rounded-xl bg-[#163020] hover:bg-emerald-950 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          >
+                            {savingEdit ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Save className="w-3.5 h-3.5" />
+                            )}
+                            Save Changes
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
       </section>
