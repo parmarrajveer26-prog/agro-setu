@@ -5,6 +5,7 @@ import CropCard from '../components/CropCard'
 import FarmMap from '../components/FarmMap'
 import { getDistanceKm } from '../translations'
 import { detectGpsLocation } from '../utils/geo'
+import { CROP_CATEGORIES } from '../utils/cropCatalog'
 import {
   MapPin,
   Navigation,
@@ -18,15 +19,6 @@ import {
   Package,
   ArrowRight,
 } from 'lucide-react'
-
-const MARKET_CATEGORIES = [
-  'All',
-  'Vegetables',
-  'Fruits',
-  'Grains',
-  'Spices',
-  'Dairy',
-]
 
 export default function MarketPage() {
   const { t, crops, farms, userLoc, setUserLoc, dataLoading, notify } = useApp()
@@ -78,7 +70,10 @@ export default function MarketPage() {
       )
       const data = await res.json()
       if (!Array.isArray(data) || data.length === 0) {
-        notify('Location not found. Try a nearby village, taluka, or city.', 'error')
+        notify(
+          'Location not found. Try a nearby village, taluka, or city.',
+          'error'
+        )
         setPlaceResults([])
       } else {
         setPlaceResults(data)
@@ -147,6 +142,8 @@ export default function MarketPage() {
           (c.crop_name || '').toLowerCase().includes(q) ||
           (c.crop_name_gu || '').toLowerCase().includes(q) ||
           (c.crop_name_hi || '').toLowerCase().includes(q) ||
+          (c.category || '').toLowerCase().includes(q) ||
+          (t[c.category] || '').toLowerCase().includes(q) ||
           (c.farmer_name || '').toLowerCase().includes(q) ||
           (c.farm_code || '').toLowerCase().includes(q) ||
           (c.village || '').toLowerCase().includes(q) ||
@@ -155,7 +152,7 @@ export default function MarketPage() {
         )
       })
       .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999))
-  }, [approvedCrops, searchQuery, selectedCategory, maxDistance])
+  }, [approvedCrops, searchQuery, selectedCategory, maxDistance, t])
 
   // Build Nearby Verified Farms Directory from farm_directory + active crops
   const nearbyFarms = useMemo(() => {
@@ -223,7 +220,12 @@ export default function MarketPage() {
           (f.village || '').toLowerCase().includes(q) ||
           (f.taluka || '').toLowerCase().includes(q) ||
           (f.district || '').toLowerCase().includes(q) ||
-          f.crops.some((c) => (c.crop_name || '').toLowerCase().includes(q))
+          f.crops.some(
+            (c) =>
+              (c.crop_name || '').toLowerCase().includes(q) ||
+              (c.crop_name_gu || '').toLowerCase().includes(q) ||
+              (c.crop_name_hi || '').toLowerCase().includes(q)
+          )
         )
       })
       .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999))
@@ -242,27 +244,27 @@ export default function MarketPage() {
               </span>
             </div>
             <h1 className="font-editorial text-2xl sm:text-3xl font-extrabold mt-1">
-              Explore Verified Local Farms
+              {t.btnExplore}
             </h1>
             <p className="text-xs text-[#D8E2DC] mt-1">
-              Tap Auto-GPS to fill your village, taluka &amp; district automatically—or
-              search any town or Farm ID (e.g., AS-1001).
+              Tap Auto-GPS to detect your village, region &amp; city
+              automatically—or search any town worldwide or Farm ID (AS-1001).
             </p>
             {(userLoc.village || userLoc.taluka || userLoc.district) && (
               <div className="flex flex-wrap gap-1.5 mt-2.5 text-[11px] font-bold">
                 {userLoc.village && (
                   <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-[#FAF8F5]">
-                    Village: {userLoc.village}
+                    {t.village}: {userLoc.village}
                   </span>
                 )}
                 {userLoc.taluka && (
                   <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-[#FAF8F5]">
-                    Taluka: {userLoc.taluka}
+                    {t.taluka}: {userLoc.taluka}
                   </span>
                 )}
                 {userLoc.district && (
                   <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-[#FAF8F5]">
-                    District: {userLoc.district}
+                    {t.district}: {userLoc.district}
                   </span>
                 )}
               </div>
@@ -281,7 +283,7 @@ export default function MarketPage() {
               ) : (
                 <Navigation className="w-4 h-4" />
               )}
-              {locating ? 'Detecting GPS...' : 'Auto-Detect My GPS'}
+              {locating ? t.locating : t.btnFindNear}
             </button>
 
             <select
@@ -307,7 +309,7 @@ export default function MarketPage() {
                 type="text"
                 value={placeInput}
                 onChange={(e) => setPlaceInput(e.target.value)}
-                placeholder="Type any village, taluka, district, or city (e.g., Chuda, Rajkot, Ahmedabad)..."
+                placeholder="Type any village, town, district, or city worldwide (e.g., Chuda, Rajkot, Fresno, Lyon)..."
                 className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-white/10 border border-white/25 text-white placeholder-[#D8E2DC]/75 text-xs outline-none focus:border-[#D96B27]"
               />
             </div>
@@ -343,7 +345,7 @@ export default function MarketPage() {
         </div>
       </section>
 
-      {/* Search + View Switcher (Grid | Farms | Map) */}
+      {/* Search + View Switcher (Crops | Farms | Map) */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
           <div className="relative flex-1">
@@ -352,7 +354,7 @@ export default function MarketPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search crop, Farm ID (AS-1001), farmer, village, or district..."
+              placeholder={t.searchPlaceholder}
               className="w-full min-h-11 pl-10 pr-4 bg-white border border-[#E8E3DA] rounded-xl text-sm text-[#163020] outline-none focus:border-[#163020]"
             />
           </div>
@@ -394,10 +396,10 @@ export default function MarketPage() {
           </div>
         </div>
 
-        {/* Category Pills (for Crops & Map view) */}
+        {/* All 10 Global Category Pills */}
         {viewMode !== 'farms' && (
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-            {MARKET_CATEGORIES.map((cat) => (
+            {CROP_CATEGORIES.map((cat) => (
               <button
                 key={cat}
                 type="button"

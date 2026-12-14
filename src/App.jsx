@@ -19,6 +19,7 @@ import FarmerDashboard from './pages/FarmerDashboard'
 import OrdersPage from './pages/OrdersPage'
 import { getDistanceKm, getLocalizedCropName } from './translations'
 import { cleanPhone } from './utils/geo'
+import { CROP_CATEGORIES, CATEGORY_STYLE } from './utils/cropCatalog'
 import {
   UNIT_LIST,
   getUnitShortLabel,
@@ -60,8 +61,6 @@ import {
   Check,
 } from 'lucide-react'
 
-const CATEGORIES = ['All', 'Vegetables', 'Fruits', 'Grains', 'Spices', 'Dairy']
-
 // ---------------- HOME FRESH PAGE (EARTH & PAPER) ----------------
 function HomePage() {
   const { t, crops, userLoc, dataLoading } = useApp()
@@ -94,7 +93,7 @@ function HomePage() {
       <section className="bg-[#163020] text-[#FAF8F5] rounded-3xl p-6 sm:p-11 shadow-sm relative overflow-hidden">
         <span className="inline-flex items-center gap-1.5 bg-white/10 border border-white/20 text-[#FAF8F5] text-xs font-bold px-3 py-1 rounded-full">
           <Sprout className="w-3.5 h-3.5 text-[#D96B27]" />
-          {t.heroBadge} • Direct Farm-to-Home
+          {t.heroBadge}
         </span>
 
         <h1 className="font-editorial text-3xl sm:text-5xl font-extrabold mt-4 max-w-3xl leading-tight">
@@ -117,7 +116,7 @@ function HomePage() {
             className="min-h-12 px-6 py-3 rounded-xl bg-[#1E3A5F] hover:bg-slate-900 text-white font-bold text-sm flex items-center gap-2 border border-white/15"
           >
             <Building2 className="w-4 h-4" />
-            Bulk Trade
+            {t.navBulk || 'Bulk Trade'}
           </Link>
           <Link
             to="/farmer"
@@ -129,15 +128,15 @@ function HomePage() {
         </div>
       </section>
 
-      {/* Nearby Harvests Feed with Category Pills */}
+      {/* Nearby Harvests Feed with All 10 Global Category Pills */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 className="font-editorial text-2xl sm:text-3xl font-extrabold text-[#163020]">
-              Fresh Near {userLoc.label}
+              {t.featuredTitle} • {userLoc.label}
             </h2>
             <p className="text-xs text-[#526056] mt-0.5">
-              Sorted by closest verified farm first
+              {t.sortNearest}
             </p>
           </div>
           <Link
@@ -148,9 +147,9 @@ function HomePage() {
           </Link>
         </div>
 
-        {/* Category Pills */}
+        {/* All 10 Global Category Pills */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          {CATEGORIES.map((cat) => (
+          {CROP_CATEGORIES.map((cat) => (
             <button
               key={cat}
               type="button"
@@ -161,7 +160,7 @@ function HomePage() {
                   : 'bg-white text-[#526056] border-[#E8E3DA] hover:border-[#163020]'
               }`}
             >
-              {t[cat] || cat}
+              {cat === 'All' ? t.allCategories : t[cat] || cat}
             </button>
           ))}
         </div>
@@ -172,7 +171,7 @@ function HomePage() {
           </div>
         ) : nearbyCrops.length === 0 ? (
           <div className="bg-white rounded-3xl border border-[#E8E3DA] py-12 text-center text-[#526056] text-sm">
-            No harvests listed in this category yet.
+            {t.noCropsFound}
           </div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -258,6 +257,7 @@ function CropDetailPage() {
   const basePriceKg = round2(crop.price_per_kg)
   const retailPriceKg = round2(crop.retail_price_per_kg)
   const tiers = getPriceTiers(basePriceKg)
+  const fallbackEmoji = CATEGORY_STYLE[crop.category]?.emoji || '🌱'
 
   const qtyKg = toKg(qtyInput, unit)
   const bulkMoqKg = getBulkMoqKg(maxQtyKg, minQtyKg)
@@ -286,11 +286,10 @@ function CropDetailPage() {
       return
     }
 
-    addToCart(
-      { ...crop, price_per_kg: effectivePriceKg },
-      qtyKg,
-      { isBulk: qualifiesBulk, replaceQty: true }
-    )
+    addToCart({ ...crop, price_per_kg: effectivePriceKg }, qtyKg, {
+      isBulk: qualifiesBulk,
+      replaceQty: true,
+    })
   }
 
   return (
@@ -312,7 +311,7 @@ function CropDetailPage() {
               className="w-full h-full object-cover"
             />
           ) : (
-            <span className="text-8xl">🌱</span>
+            <span className="text-8xl">{fallbackEmoji}</span>
           )}
           {dist != null && (
             <span className="absolute top-4 left-4 bg-[#163020] text-white text-xs font-bold px-3 py-1.5 rounded-full flex items-center gap-1">
@@ -416,7 +415,7 @@ function CropDetailPage() {
                 ₹{tiers.kg}/kg • ₹{tiers.man}/Man • ₹{tiers.quintal}/Qtl
               </span>
               <span>
-                Stock:{' '}
+                {t.stock}:{' '}
                 <strong className="text-[#163020]">
                   {formatWeightSmart(maxQtyKg)}
                 </strong>
@@ -756,6 +755,9 @@ function AdminPage() {
     if (!q) return true
     return (
       (c.crop_name || '').toLowerCase().includes(q) ||
+      (c.crop_name_gu || '').toLowerCase().includes(q) ||
+      (c.crop_name_hi || '').toLowerCase().includes(q) ||
+      (c.category || '').toLowerCase().includes(q) ||
       (c.farmer_name || '').toLowerCase().includes(q) ||
       (c.farm_code || '').toLowerCase().includes(q) ||
       (c.village || '').toLowerCase().includes(q) ||
@@ -815,7 +817,10 @@ function AdminPage() {
           <div className="flex flex-wrap items-center gap-2">
             {[
               { id: 'Pending', label: `Pending Review (${pendingCrops.length})` },
-              { id: 'Approved', label: `Approved / Live (${approvedCrops.length})` },
+              {
+                id: 'Approved',
+                label: `Approved / Live (${approvedCrops.length})`,
+              },
               { id: 'Rejected', label: `Rejected (${rejectedCrops.length})` },
             ].map((tab) => (
               <button
@@ -839,7 +844,7 @@ function AdminPage() {
               type="text"
               value={adminSearch}
               onChange={(e) => setAdminSearch(e.target.value)}
-              placeholder="Filter crop, farmer, Farm ID..."
+              placeholder="Filter crop, category, farmer, Farm ID..."
               className="w-full min-h-10 pl-9 pr-3 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA] text-xs text-[#163020] outline-none focus:border-[#163020]"
             />
           </div>
@@ -856,6 +861,7 @@ function AdminPage() {
             {filteredQueue.map((c) => {
               const busy = busyCropId === c.id
               const tiers = getPriceTiers(c.price_per_kg)
+              const emoji = CATEGORY_STYLE[c.category]?.emoji || '🌱'
               return (
                 <div
                   key={c.id}
@@ -870,12 +876,15 @@ function AdminPage() {
                       />
                     ) : (
                       <div className="w-12 h-12 rounded-xl bg-[#EFECE6] flex items-center justify-center text-xl shrink-0">
-                        🌱
+                        {emoji}
                       </div>
                     )}
                     <div className="min-w-0">
                       <div className="font-bold text-[#163020] text-sm flex flex-wrap items-center gap-1.5">
                         <span>{getLocalizedCropName(c, lang)}</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-[#E8E3DA] text-[#526056] font-extrabold">
+                          {t[c.category] || c.category}
+                        </span>
                         {c.farm_code && (
                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#EFECE6] text-[#163020] font-extrabold">
                             {c.farm_code}

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { getLocalizedCropName } from '../translations'
+import { CATEGORY_STYLE } from '../utils/cropCatalog'
 import {
   formatNum,
   formatWeightSmart,
@@ -19,14 +20,6 @@ import {
   Leaf,
   BadgeCheck,
 } from 'lucide-react'
-
-const CATEGORY_STYLE = {
-  Spices: { bg: 'from-[#F5E6D3] to-[#EFECE6]', emoji: '🌿' },
-  Grains: { bg: 'from-[#F4ECD8] to-[#EFECE6]', emoji: '🌾' },
-  Fruits: { bg: 'from-[#F6E2D9] to-[#EFECE6]', emoji: '🍎' },
-  Vegetables: { bg: 'from-[#E2ECE5] to-[#EFECE6]', emoji: '🥦' },
-  Dairy: { bg: 'from-[#F2EFE9] to-[#E8E3DA]', emoji: '🥛' },
-}
 
 export default function CropCard({ crop }) {
   const { lang, t, addToCart, reviews } = useApp()
