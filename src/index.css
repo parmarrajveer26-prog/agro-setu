@@ -12,19 +12,35 @@
     --accent-navy: #1E3A5F;
   }
 
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html {
+    width: 100%;
+    max-width: 100%;
     background-color: #FAF8F5;
     color: #163020;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont,
       'Segoe UI', Roboto, sans-serif;
-    scrollbar-gutter: stable;
     overflow-x: clip;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
 
+  /* Reserve scrollbar gutter only on desktop so mobile has zero dead right margin */
+  @media (min-width: 768px) {
+    html {
+      scrollbar-gutter: stable;
+    }
+  }
+
   body {
     margin: 0;
+    width: 100%;
+    max-width: 100%;
     min-height: 100dvh;
     background-color: #FAF8F5;
     color: #163020;
@@ -33,6 +49,12 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  img,
+  video,
+  canvas {
+    max-width: 100%;
   }
 
   /* Keep native form controls identical in Chrome, Edge, Safari, and Mobile */
@@ -44,12 +66,17 @@
     color-scheme: light;
   }
 
+  button,
+  a {
+    touch-action: manipulation;
+  }
+
   select option {
     background-color: #ffffff;
     color: #163020;
   }
 
-  /* Prevent iOS/Mobile Chrome zoom when tapping inputs */
+  /* Prevent iOS/Mobile Chrome auto-zoom when tapping inputs */
   @media (max-width: 768px) {
     input,
     select,
@@ -74,26 +101,28 @@
   display: none;
 }
 
-/* Safe bottom spacing for mobile Chrome / iOS bottom navigation */
+/* Safe bottom spacing for mobile Chrome / iOS gesture bars */
 .pb-safe {
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
 /* Subtle uniform scrollbar for desktop Chrome & Edge */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
+@media (min-width: 768px) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
 
-::-webkit-scrollbar-track {
-  background: #FAF8F5;
-}
+  ::-webkit-scrollbar-track {
+    background: #FAF8F5;
+  }
 
-::-webkit-scrollbar-thumb {
-  background: #D8D2C5;
-  border-radius: 9999px;
-}
+  ::-webkit-scrollbar-thumb {
+    background: #D8D2C5;
+    border-radius: 9999px;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #526056;
+  ::-webkit-scrollbar-thumb:hover {
+    background: #526056;
+  }
 }
