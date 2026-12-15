@@ -21,6 +21,7 @@ import {
   getWholesalePricePerKg,
   round2,
 } from '../utils/units'
+import VoiceCropButton from '../components/VoiceCropButton'
 import {
   Camera,
   Navigation,
@@ -106,9 +107,14 @@ const UI = {
     photoReady: 'Photo Ready',
     step2Title: '2. Choose Unit, Your Rate & Total Stock',
     unitHint: 'Pick the weight unit you normally use to quote rates:',
+    verifyFieldHint: 'Voice filled — please verify this number',
     unitCards: {
       kg: { short: 'kg', title: '1 kg', sub: 'Daily vegetables & fruits' },
-      man: { short: 'Man', title: '1 Man (20 kg)', sub: 'Cotton, spices & grains' },
+      man: {
+        short: 'Man',
+        title: '1 Man (20 kg)',
+        sub: 'Cotton, spices & grains',
+      },
       quintal: {
         short: 'Quintal',
         title: '1 Quintal (100 kg)',
@@ -197,6 +203,7 @@ const UI = {
     photoReady: 'ફોટો તૈયાર છે',
     step2Title: '૨. માપ, તમારો ભાવ અને કુલ જથ્થો',
     unitHint: 'તમે જે માપમાં ભાવ બોલો છો તે પસંદ કરો:',
+    verifyFieldHint: 'વોઇસથી ભરાયેલ — આ આંકડો તપાસી લો',
     unitCards: {
       kg: { short: 'કિલો', title: '૧ કિલો', sub: 'શાકભાજી અને ફળો માટે' },
       man: {
@@ -294,6 +301,7 @@ const UI = {
     photoReady: 'फोटो तैयार है',
     step2Title: '2. इकाई, आपका भाव और कुल स्टॉक',
     unitHint: 'वह वजन इकाई चुनें जिसमें आप भाव तय करते हैं:',
+    verifyFieldHint: 'वॉइस से भरा गया — कृपया यह नंबर जांचें',
     unitCards: {
       kg: { short: 'किग्रा', title: '1 किग्रा', sub: 'रोज़ाना सब्ज़ी व फल' },
       man: {
@@ -444,6 +452,7 @@ export default function FarmerDashboard() {
   const [cropError, setCropError] = useState('')
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [voiceVerifyHighlight, setVoiceVerifyHighlight] = useState(false)
   const [deletingCropId, setDeletingCropId] = useState(null)
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
 
@@ -597,6 +606,27 @@ export default function FarmerDashboard() {
     )
   }
 
+  // Apply parsed voice data cleanly (human-in-the-loop: never auto-submits!)
+  const handleVoiceParsed = (parsed) => {
+    setForm((prev) => ({
+      ...prev,
+      ...(parsed.crop
+        ? {
+            crop_name: parsed.crop.en,
+            crop_name_gu: parsed.crop.gu,
+            crop_name_hi: parsed.crop.hi,
+            category: parsed.crop.category,
+          }
+        : {}),
+      ...(parsed.unit ? { unit: parsed.unit } : {}),
+      ...(parsed.price != null ? { price_in_unit: formatNum(parsed.price) } : {}),
+      ...(parsed.stock != null ? { stock_in_unit: formatNum(parsed.stock) } : {}),
+    }))
+    setVoiceVerifyHighlight(Boolean(parsed.needsVerify))
+    setCatalogOpen(false)
+    setCropError('')
+  }
+
   // Pick a crop from 120+ Catalog -> auto-fills EN, GU, HI, Category & best unit
   const handleSelectCatalogCrop = (item) => {
     const nextUnit = item.defaultUnit || 'kg'
@@ -647,6 +677,7 @@ export default function FarmerDashboard() {
       retail_price_in_unit: convertPrice(prev.retail_price_in_unit),
       stock_in_unit: convertQty(prev.stock_in_unit),
     }))
+    setVoiceVerifyHighlight(false)
   }
 
   const handleMinOrderUnitChange = (nextMinUnit) => {
@@ -927,6 +958,7 @@ export default function FarmerDashboard() {
       image_url: '',
       description: '',
     }))
+    setVoiceVerifyHighlight(false)
     setShowAdvanced(false)
     await fetchAllData()
     setActiveTab('crops')
@@ -1138,6 +1170,10 @@ export default function FarmerDashboard() {
 
   const inputClass =
     'w-full min-h-12 px-3.5 bg-white border border-[#D8D2C5] rounded-xl text-base text-[#163020] outline-none focus:border-[#163020]'
+
+  const verifyInputClass = voiceVerifyHighlight
+    ? 'w-full min-h-12 px-3.5 bg-amber-50/50 border-2 border-amber-500 rounded-xl text-base text-[#163020] outline-none focus:border-[#163020]'
+    : inputClass
 
   return (
     <div className="space-y-5 pb-24 md:pb-8">
@@ -1420,9 +1456,12 @@ export default function FarmerDashboard() {
         </div>
       )}
 
-      {/* ==================== TAB 1: EASY 2-STEP SELL CROP ==================== */}
+      {/* ==================== TAB 1: VOICE-FIRST + EASY 2-STEP SELL CROP ==================== */}
       {isFarmProfileReady && activeTab === 'sell' && (
         <form onSubmit={handleSubmitCrop} className="space-y-5">
+          {/* VOICE-FIRST FIELD LISTING BAR (Bol Ke Becho) */}
+          <VoiceCropButton lang={lang} onVoiceParsed={handleVoiceParsed} />
+
           {cropError && (
             <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1659,11 +1698,17 @@ export default function FarmerDashboard() {
                       : '5000'
                   }
                   value={form.price_in_unit}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setForm({ ...form, price_in_unit: e.target.value })
-                  }
-                  className={inputClass}
+                    setVoiceVerifyHighlight(false)
+                  }}
+                  className={verifyInputClass}
                 />
+                {voiceVerifyHighlight && (
+                  <div className="mt-1 text-[11px] font-bold text-amber-800">
+                    {L.verifyFieldHint}
+                  </div>
+                )}
                 {previewPriceKg > 0 && (
                   <div className="mt-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#163020]">
                     = ₹{previewTiers.kg}/{uMap.kg.short} • ₹{previewTiers.man}/
@@ -1691,11 +1736,17 @@ export default function FarmerDashboard() {
                       : '2'
                   }
                   value={form.stock_in_unit}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setForm({ ...form, stock_in_unit: e.target.value })
-                  }
-                  className={inputClass}
+                    setVoiceVerifyHighlight(false)
+                  }}
+                  className={verifyInputClass}
                 />
+                {voiceVerifyHighlight && (
+                  <div className="mt-1 text-[11px] font-bold text-amber-800">
+                    {L.verifyFieldHint}
+                  </div>
+                )}
                 {previewStockKg > 0 && (
                   <div className="mt-1.5 px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA] text-xs font-bold text-[#163020]">
                     = {formatWeightLocal(previewStockKg, uMap)}
