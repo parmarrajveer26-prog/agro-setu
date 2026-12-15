@@ -13,13 +13,20 @@ import AuthModal from './components/AuthModal'
 import OnboardingModal from './components/OnboardingModal'
 import CartDrawer from './components/CartDrawer'
 import CropCard from './components/CropCard'
+import FairShareBar from './components/FairShareBar'
 import MarketPage from './pages/MarketPage'
 import BulkTradePage from './pages/BulkTradePage'
 import FarmerDashboard from './pages/FarmerDashboard'
 import OrdersPage from './pages/OrdersPage'
+import PassportPage from './pages/PassportPage'
 import { getDistanceKm, getLocalizedCropName } from './translations'
 import { cleanPhone } from './utils/geo'
 import { CROP_CATEGORIES, CATEGORY_STYLE } from './utils/cropCatalog'
+import {
+  getBatchCode,
+  getDropProgress,
+  getFreshnessInfo,
+} from './utils/freshness'
 import {
   UNIT_LIST,
   getUnitShortLabel,
@@ -59,6 +66,8 @@ import {
   RotateCcw,
   Ban,
   Check,
+  QrCode,
+  Clock,
 } from 'lucide-react'
 
 // ---------------- HOME FRESH PAGE (EARTH & PAPER) ----------------
@@ -135,9 +144,7 @@ function HomePage() {
             <h2 className="font-editorial text-2xl sm:text-3xl font-extrabold text-[#163020]">
               {t.featuredTitle} • {userLoc.label}
             </h2>
-            <p className="text-xs text-[#526056] mt-0.5">
-              {t.sortNearest}
-            </p>
+            <p className="text-xs text-[#526056] mt-0.5">{t.sortNearest}</p>
           </div>
           <Link
             to="/market"
@@ -212,11 +219,12 @@ function HomePage() {
   )
 }
 
-// ---------------- SHAREABLE 3-UNIT CROP DETAIL PAGE (/crop/:id) ----------------
+// ---------------- SHAREABLE 3-UNIT CROP DETAIL + FAIR-SHARE + PASSPORT (/crop/:id) ----------------
 function CropDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { crops, reviews, lang, t, userLoc, addToCart, notify } = useApp()
+  const { crops, reviews, lang, t, userLoc, addToCart, notify, dataLoading } =
+    useApp()
   const crop = crops.find((c) => c.id === id)
   const [unit, setUnit] = useState('kg')
   const [qtyInput, setQtyInput] = useState('1')
@@ -228,6 +236,14 @@ function CropDetailPage() {
       setQtyInput(formatNum(startMin))
     }
   }, [crop?.id, crop?.min_order_kg])
+
+  if (dataLoading && !crop) {
+    return (
+      <div className="bg-white rounded-3xl p-10 text-center border border-[#E8E3DA] text-sm text-[#526056]">
+        Loading harvest details...
+      </div>
+    )
+  }
 
   if (!crop) {
     return (
@@ -252,6 +268,10 @@ function CropDetailPage() {
   const cropReviews = reviews.filter((r) => r.crop_id === crop.id)
   const shareUrl = window.location.href
   const farmUrl = `/farm/${crop.farm_code || encodeURIComponent(crop.farmer_name)}`
+  const passportUrl = `/passport/${crop.id}`
+  const freshness = getFreshnessInfo(crop, lang)
+  const batchCode = getBatchCode(crop)
+  const drop = getDropProgress(crop)
   const minQtyKg = Math.max(1, round2(crop.min_order_kg || 1))
   const maxQtyKg = round2(crop.stock_kg || 0)
   const basePriceKg = round2(crop.price_per_kg)
@@ -277,12 +297,19 @@ function CropDetailPage() {
   }
 
   const handleAdd = () => {
+    if (drop.isClosed) {
+      notify('Pre-booking for this Harvest Drop has closed.', 'error')
+      return
+    }
     if (!Number.isFinite(qtyKg) || qtyKg < minQtyKg) {
-      notify(`Minimum order is ${formatWeightSmart(minQtyKg)}.`, 'error')
+      notify(`Minimum order is ${formatWeightSmart(minQtyKg, lang)}.`, 'error')
       return
     }
     if (qtyKg > maxQtyKg) {
-      notify(`Only ${formatWeightSmart(maxQtyKg)} available in stock.`, 'error')
+      notify(
+        `Only ${formatWeightSmart(maxQtyKg, lang)} available in stock.`,
+        'error'
+      )
       return
     }
 
@@ -315,27 +342,43 @@ function CropDetailPage() {
           )}
           {dist != null && (
             <span className="absolute top-4 left-4 bg-[#163020] text-white text-xs font-bold px-3 py-1.5 rounded-full flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5 text-[#D96B27]" /> {dist} {t.kmAway}
+              <MapPin className="w-3.5 h-3.5 text-[#D96B27]" /> {dist}{' '}
+              {t.kmAway}
+            </span>
+          )}
+          {freshness && (
+            <span className="absolute bottom-4 left-4 bg-[#FAF8F5]/95 text-[#163020] border border-[#E8E3DA] text-xs font-extrabold px-3 py-1.5 rounded-full flex items-center gap-1.5 shadow-xs">
+              <Clock className="w-3.5 h-3.5 text-[#D96B27]" />
+              {freshness.badge}
             </span>
           )}
         </div>
 
         <div className="p-6 sm:p-8 flex flex-col justify-between space-y-5">
           <div>
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="px-2.5 py-1 rounded-full bg-[#EFECE6] text-[#163020] text-xs font-bold">
                 {t[crop.category] || crop.category} • {crop.quality_grade}
               </span>
-              <a
-                href={`https://wa.me/?text=${encodeURIComponent(
-                  `Check out ${crop.crop_name} directly from ${crop.farmer_name} (₹${tiers.kg}/kg • ₹${tiers.man}/Man): ${shareUrl}`
-                )}`}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-1 rounded-lg bg-emerald-50 text-[#163020] text-xs font-bold flex items-center gap-1"
-              >
-                <Share2 className="w-3.5 h-3.5" /> Share
-              </a>
+              <div className="flex items-center gap-1.5">
+                <Link
+                  to={passportUrl}
+                  className="px-3 py-1.5 rounded-lg bg-[#163020] hover:bg-emerald-950 text-[#FAF8F5] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <QrCode className="w-3.5 h-3.5 text-[#D96B27]" />
+                  Passport &amp; QR
+                </Link>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `Check out ${crop.crop_name} directly from ${crop.farmer_name} (₹${tiers.kg}/kg • ₹${tiers.man}/Man): ${shareUrl}`
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-50 text-[#163020] text-xs font-bold inline-flex items-center gap-1"
+                >
+                  <Share2 className="w-3.5 h-3.5" /> Share
+                </a>
+              </div>
             </div>
 
             <h1 className="font-editorial text-2xl sm:text-3xl font-extrabold text-[#163020] mt-3">
@@ -354,9 +397,10 @@ function CropDetailPage() {
               </div>
               <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA]">
                 <div className="text-[#526056] flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-[#163020]" /> Next Harvest
+                  <Calendar className="w-3.5 h-3.5 text-[#163020]" /> Batch /
+                  Harvest
                 </div>
-                <div className="font-bold text-[#163020] mt-0.5">
+                <div className="font-bold text-[#163020] mt-0.5 truncate">
                   {crop.next_harvest_date || crop.harvest_date || 'Fresh Daily'}
                 </div>
               </div>
@@ -379,6 +423,9 @@ function CropDetailPage() {
                 <div className="font-extrabold text-[#163020] text-sm mt-0.5">
                   {crop.farmer_name} — {crop.village}, {crop.taluka}
                 </div>
+                <div className="text-[10px] font-bold text-[#526056] mt-0.5">
+                  Batch: {batchCode}
+                </div>
               </div>
               <span className="text-xs font-bold text-[#163020] shrink-0">
                 Visit Farm →
@@ -394,7 +441,7 @@ function CropDetailPage() {
                   ₹{formatNum(shownUnitRate)}
                 </span>
                 <span className="text-sm text-[#526056]">
-                  /{getUnitShortLabel(unit)}
+                  /{getUnitShortLabel(unit, lang)}
                 </span>
                 {shownRetailRate > shownUnitRate && (
                   <span className="text-sm text-slate-400 line-through">
@@ -417,7 +464,7 @@ function CropDetailPage() {
               <span>
                 {t.stock}:{' '}
                 <strong className="text-[#163020]">
-                  {formatWeightSmart(maxQtyKg)}
+                  {formatWeightSmart(maxQtyKg, lang)}
                 </strong>
               </span>
             </div>
@@ -457,12 +504,13 @@ function CropDetailPage() {
               </div>
               <button
                 type="button"
-                disabled={maxQtyKg <= 0}
+                disabled={maxQtyKg <= 0 || drop.isClosed}
                 onClick={handleAdd}
                 className="flex-1 min-h-12 px-4 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm shadow-xs cursor-pointer disabled:bg-slate-300"
               >
-                Add {formatNum(qtyInput || 0)} {getUnitShortLabel(unit)} — ₹
-                {lineTotal}
+                {drop.isClosed
+                  ? 'Drop Closed — Harvesting'
+                  : `Add ${formatNum(qtyInput || 0)} ${getUnitShortLabel(unit, lang)} — ₹${lineTotal}`}
               </button>
             </div>
 
@@ -470,14 +518,25 @@ function CropDetailPage() {
               <div className="text-[11px] text-[#526056] font-semibold">
                 Selected weight:{' '}
                 <strong className="text-[#163020]">
-                  {formatWeightSmart(qtyKg)}
+                  {formatWeightSmart(qtyKg, lang)}
                 </strong>
-                {minQtyKg > 1 && ` • Min order: ${formatWeightSmart(minQtyKg)}`}
+                {minQtyKg > 1 &&
+                  ` • Min order: ${formatWeightSmart(minQtyKg, lang)}`}
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {/* Live Fair-Share Money Transparency Bar (updates with chosen quantity!) */}
+      <FairShareBar
+        farmerName={crop.farmer_name}
+        unitPricePerKg={effectivePriceKg}
+        retailPricePerKg={retailPriceKg}
+        qtyKg={qtyKg > 0 ? qtyKg : minQtyKg}
+        lang={lang}
+        dropFreeDelivery={drop.freeDeliveryUnlocked}
+      />
 
       <div className="bg-white rounded-3xl border border-[#E8E3DA] p-6">
         <h2 className="font-editorial text-lg font-extrabold text-[#163020] flex items-center gap-2">
@@ -666,7 +725,7 @@ function FarmStorefrontPage() {
   )
 }
 
-// ---------------- ADMIN MODERATION CONSOLE (TABS + UNAPPROVE) ----------------
+// ---------------- ADMIN MODERATION CONSOLE (TABS + UNAPPROVE + QR) ----------------
 function AdminPage() {
   const {
     isAdmin,
@@ -784,8 +843,8 @@ function AdminPage() {
           </h1>
         </div>
         <div className="text-xs text-[#D8E2DC]">
-          Approved crops leave Pending immediately • Manage old live items in
-          the Approved tab
+          Approved crops activate their Digital Harvest Passport &amp; Crate QR
+          automatically
         </div>
       </div>
 
@@ -896,7 +955,7 @@ function AdminPage() {
                         <strong className="text-[#163020]">
                           ₹{tiers.kg}/kg (₹{tiers.man}/Man)
                         </strong>{' '}
-                        • Stock: {formatWeightSmart(c.stock_kg)}
+                        • Stock: {formatWeightSmart(c.stock_kg, lang)}
                       </div>
                     </div>
                   </div>
@@ -931,6 +990,13 @@ function AdminPage() {
 
                     {activeTab === 'Approved' && (
                       <>
+                        <Link
+                          to={`/passport/${c.id}`}
+                          className="min-h-9 px-3 rounded-xl bg-[#163020] hover:bg-emerald-950 text-[#FAF8F5] text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-[#D96B27]" />
+                          Passport
+                        </Link>
                         <button
                           type="button"
                           disabled={busy}
@@ -1042,6 +1108,7 @@ function AppShell() {
           <Route path="/market" element={<MarketPage />} />
           <Route path="/bulk" element={<BulkTradePage />} />
           <Route path="/crop/:id" element={<CropDetailPage />} />
+          <Route path="/passport/:id" element={<PassportPage />} />
           <Route path="/farm/:farmRef" element={<FarmStorefrontPage />} />
           <Route path="/farmer" element={<FarmerDashboard />} />
           <Route path="/orders" element={<OrdersPage />} />

@@ -1,10 +1,38 @@
 export const WEIGHT_UNITS = {
-  kg: { id: 'kg', label: 'kg (1 kg)', shortLabel: 'kg', factor: 1 },
-  man: { id: 'man', label: 'Man / મણ (20 kg)', shortLabel: 'Man', factor: 20 },
+  kg: {
+    id: 'kg',
+    label: 'kg (1 kg)',
+    shortLabel: 'kg',
+    shortByLang: { en: 'kg', gu: 'કિલો', hi: 'किग्रा' },
+    fullByLang: {
+      en: '1 kg (Retail)',
+      gu: '૧ કિલો (છૂટક)',
+      hi: '1 किग्रा (खुदरा)',
+    },
+    factor: 1,
+  },
+  man: {
+    id: 'man',
+    label: 'Man / મણ (20 kg)',
+    shortLabel: 'Man',
+    shortByLang: { en: 'Man', gu: 'મણ', hi: 'मन' },
+    fullByLang: {
+      en: '1 Man = 20 kg',
+      gu: '૧ મણ = ૨૦ કિલો',
+      hi: '1 मन = 20 किग्रा',
+    },
+    factor: 20,
+  },
   quintal: {
     id: 'quintal',
     label: 'Quintal (100 kg)',
     shortLabel: 'Quintal',
+    shortByLang: { en: 'Quintal', gu: 'ક્વિન્ટલ', hi: 'क्विंटल' },
+    fullByLang: {
+      en: '1 Quintal = 100 kg',
+      gu: '૧ ક્વિન્ટલ = ૧૦૦ કિલો',
+      hi: '1 क्विंटल = 100 किग्रा',
+    },
     factor: 100,
   },
 }
@@ -19,8 +47,14 @@ export function getUnitFactor(unit = 'kg') {
   return WEIGHT_UNITS[unit]?.factor || 1
 }
 
-export function getUnitShortLabel(unit = 'kg') {
-  return WEIGHT_UNITS[unit]?.shortLabel || 'kg'
+export function getUnitShortLabel(unit = 'kg', lang = 'en') {
+  const entry = WEIGHT_UNITS[unit] || WEIGHT_UNITS.kg
+  return entry.shortByLang?.[lang] || entry.shortLabel
+}
+
+export function getUnitFullLabel(unit = 'kg', lang = 'en') {
+  const entry = WEIGHT_UNITS[unit] || WEIGHT_UNITS.kg
+  return entry.fullByLang?.[lang] || entry.label
 }
 
 export function round2(value) {
@@ -31,7 +65,7 @@ export function round2(value) {
 
 export function formatNum(value) {
   const n = round2(value)
-  return Number.isInteger(n) ? String(n) : String(n)
+  return String(n)
 }
 
 export function toKg(qty, unit = 'kg') {
@@ -60,16 +94,19 @@ export function getBulkMoqKg(stockKg, minOrderKg = 1) {
   return Math.min(stock, Math.max(20, min))
 }
 
-// Human-friendly automatic multi-unit weight string: e.g. "500 kg (25 Man • 5 Qtl)"
-export function formatWeightSmart(kg) {
+export function formatWeightSmart(kg, lang = 'en') {
   const k = round2(kg)
+  const kgWord = getUnitShortLabel('kg', lang)
+  const manWord = getUnitShortLabel('man', lang)
+  const qtlWord = lang === 'gu' ? 'ક્વિન્ટલ' : lang === 'hi' ? 'क्विंटल' : 'Qtl'
+
   if (k >= 100) {
-    return `${formatNum(k)} kg (${formatNum(k / 20)} Man • ${formatNum(k / 100)} Qtl)`
+    return `${formatNum(k)} ${kgWord} (${formatNum(k / 20)} ${manWord} • ${formatNum(k / 100)} ${qtlWord})`
   }
   if (k >= 20) {
-    return `${formatNum(k)} kg (${formatNum(k / 20)} Man)`
+    return `${formatNum(k)} ${kgWord} (${formatNum(k / 20)} ${manWord})`
   }
-  return `${formatNum(k)} kg`
+  return `${formatNum(k)} ${kgWord}`
 }
 
 export function getPriceTiers(pricePerKg) {
@@ -81,8 +118,10 @@ export function getPriceTiers(pricePerKg) {
   }
 }
 
-// Exact match with Supabase place_cart_order() math
-export function calculateCartBreakdown(cartItems = [], fulfillmentType = 'Scheduled Delivery') {
+export function calculateCartBreakdown(
+  cartItems = [],
+  fulfillmentType = 'Scheduled Delivery'
+) {
   return cartItems.reduce(
     (acc, item) => {
       const qty = round2(item.qty)

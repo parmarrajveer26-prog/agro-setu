@@ -50,6 +50,7 @@ import {
   Sparkles,
   AlertTriangle,
   SlidersHorizontal,
+  QrCode,
 } from 'lucide-react'
 
 const ORDER_STEPS = [
@@ -108,7 +109,11 @@ const UI = {
     unitCards: {
       kg: { short: 'kg', title: '1 kg', sub: 'Daily vegetables & fruits' },
       man: { short: 'Man', title: '1 Man (20 kg)', sub: 'Cotton, spices & grains' },
-      quintal: { short: 'Quintal', title: '1 Quintal (100 kg)', sub: 'Large wholesale stock' },
+      quintal: {
+        short: 'Quintal',
+        title: '1 Quintal (100 kg)',
+        sub: 'Large wholesale stock',
+      },
     },
     yourPrice: 'Your Farm Price',
     totalStock: 'Total Stock Available',
@@ -139,6 +144,7 @@ const UI = {
     publishBtn: 'Publish Harvest',
     publishing: 'Publishing...',
     noCrops: 'No crops listed yet. Tap "Sell Crop" to add your first harvest.',
+    crateQr: 'Crate QR',
     editStockPrice: 'Edit Price / Stock',
     saveChanges: 'Save Changes',
     cancel: 'Cancel',
@@ -193,8 +199,16 @@ const UI = {
     unitHint: 'તમે જે માપમાં ભાવ બોલો છો તે પસંદ કરો:',
     unitCards: {
       kg: { short: 'કિલો', title: '૧ કિલો', sub: 'શાકભાજી અને ફળો માટે' },
-      man: { short: 'મણ', title: '૧ મણ (૨૦ કિલો)', sub: 'કપાસ, જીરું અને અનાજ માટે' },
-      quintal: { short: 'ક્વિન્ટલ', title: '૧ ક્વિન્ટલ (૧૦૦ કિલો)', sub: 'મોટા જથ્થાબંધ સ્ટોક માટે' },
+      man: {
+        short: 'મણ',
+        title: '૧ મણ (૨૦ કિલો)',
+        sub: 'કપાસ, જીરું અને અનાજ માટે',
+      },
+      quintal: {
+        short: 'ક્વિન્ટલ',
+        title: '૧ ક્વિન્ટલ (૧૦૦ કિલો)',
+        sub: 'મોટા જથ્થાબંધ સ્ટોક માટે',
+      },
     },
     yourPrice: 'તમારો ખેતર ભાવ',
     totalStock: 'તમારી પાસે કુલ સ્ટોક',
@@ -206,7 +220,8 @@ const UI = {
     summaryAt: 'ભાવે:',
     summaryTotalVal: 'કુલ પાકની કિંમત',
     summaryBulkOn: 'જથ્થાબંધ વેપાર (૨૦+ કિલો) ચાલુ — ઓટો જથ્થાબંધ ભાવ:',
-    moreOptions: 'વધારાના વિકલ્પો: ઓછામાં ઓછો ઓર્ડર, ગ્રેડ, તારીખ અને નોંધ (વૈકલ્પિક)',
+    moreOptions:
+      'વધારાના વિકલ્પો: ઓછામાં ઓછો ઓર્ડર, ગ્રેડ, તારીખ અને નોંધ (વૈકલ્પિક)',
     minOrder: 'ઓછામાં ઓછો ઓર્ડર (Min Order)',
     farmingMethod: 'ખેતીની પદ્ધતિ',
     methods: {
@@ -224,7 +239,9 @@ const UI = {
     allowDelivery: 'ઘરે ડિલિવરી ઉપલબ્ધ',
     publishBtn: 'પાક વેચવા મૂકો',
     publishing: 'સબમિટ થઈ રહ્યું છે...',
-    noCrops: 'હજુ કોઈ પાક ઉમેર્યો નથી. પહેલો પાક મૂકવા "પાક વેચો" પર ક્લિક કરો.',
+    noCrops:
+      'હજુ કોઈ પાક ઉમેર્યો નથી. પહેલો પાક મૂકવા "પાક વેચો" પર ક્લિક કરો.',
+    crateQr: 'ક્રેટ QR',
     editStockPrice: 'ભાવ / સ્ટોક બદલો',
     saveChanges: 'સેવ કરો',
     cancel: 'રદ કરો',
@@ -279,8 +296,16 @@ const UI = {
     unitHint: 'वह वजन इकाई चुनें जिसमें आप भाव तय करते हैं:',
     unitCards: {
       kg: { short: 'किग्रा', title: '1 किग्रा', sub: 'रोज़ाना सब्ज़ी व फल' },
-      man: { short: 'मन', title: '1 मन (20 किग्रा)', sub: 'कपास, मसाले व अनाज' },
-      quintal: { short: 'क्विंटल', title: '1 क्विंटल (100 किग्रा)', sub: 'बड़े थोक स्टॉक के लिए' },
+      man: {
+        short: 'मन',
+        title: '1 मन (20 किग्रा)',
+        sub: 'कपास, मसाले व अनाज',
+      },
+      quintal: {
+        short: 'क्विंटल',
+        title: '1 क्विंटल (100 किग्रा)',
+        sub: 'बड़े थोक स्टॉक के लिए',
+      },
     },
     yourPrice: 'आपका खेत भाव',
     totalStock: 'कुल उपलब्ध स्टॉक',
@@ -292,7 +317,8 @@ const UI = {
     summaryAt: 'भाव:',
     summaryTotalVal: 'कुल फसल मूल्य',
     summaryBulkOn: 'थोक व्यापार (20+ किग्रा) चालू — ऑटो थोक भाव:',
-    moreOptions: 'अतिरिक्त विकल्प: न्यूनतम ऑर्डर, ग्रेड, तारीख व नोट (वैकल्पिक)',
+    moreOptions:
+      'अतिरिक्त विकल्प: न्यूनतम ऑर्डर, ग्रेड, तारीख व नोट (वैकल्पिक)',
     minOrder: 'न्यूनतम ऑर्डर मात्रा (Min Order)',
     farmingMethod: 'खेती का तरीका',
     methods: {
@@ -310,7 +336,9 @@ const UI = {
     allowDelivery: 'होम डिलीवरी उपलब्ध',
     publishBtn: 'फसल बेचने के लिए डालें',
     publishing: 'सबमिट हो रहा है...',
-    noCrops: 'अभी कोई फसल नहीं डाली गई। पहली फसल जोड़ने के लिए "फसल बेचें" पर क्लिक करें।',
+    noCrops:
+      'अभी कोई फसल नहीं डाली गई। पहली फसल जोड़ने के लिए "फसल बेचें" पर क्लिक करें।',
+    crateQr: 'क्रेट QR',
     editStockPrice: 'भाव / स्टॉक बदलें',
     saveChanges: 'सेव करें',
     cancel: 'रद्द करें',
@@ -655,10 +683,6 @@ export default function FarmerDashboard() {
     : previewPriceKg
   const previewStockKg =
     Number(form.stock_in_unit) > 0 ? toKg(form.stock_in_unit, form.unit) : 0
-  const previewMinKg =
-    Number(form.min_order_in_unit) > 0
-      ? toKg(form.min_order_in_unit, form.min_order_unit)
-      : 1
   const previewTiers = getPriceTiers(previewPriceKg)
   const previewRetailTiers = getPriceTiers(previewRetailKg)
   const previewWholesaleTiers = getPriceTiers(
@@ -1172,7 +1196,7 @@ export default function FarmerDashboard() {
         )}
       </section>
 
-      {/* 1-TIME FARM PROFILE SETUP (Only shown until saved, or when Edit Profile is clicked) */}
+      {/* 1-TIME FARM PROFILE SETUP */}
       {(!isFarmProfileReady || editingProfile) && (
         <form
           onSubmit={handleSaveFarmProfile}
@@ -1374,11 +1398,7 @@ export default function FarmerDashboard() {
                 }`}
               >
                 <span className="flex items-center gap-2 font-extrabold text-xs sm:text-sm">
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-[#D96B27]' : 'text-[#D96B27]'
-                    }`}
-                  />
+                  <Icon className="w-4 h-4 shrink-0 text-[#D96B27]" />
                   {tab.label}
                 </span>
                 {tab.count != null && (
@@ -1589,7 +1609,7 @@ export default function FarmerDashboard() {
             </div>
 
             {/* 3 Clear Visual Unit Cards */}
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
               {UNIT_LIST.map((u) => {
                 const info = uMap[u.id]
                 const selected = form.unit === u.id
@@ -1598,17 +1618,17 @@ export default function FarmerDashboard() {
                     key={u.id}
                     type="button"
                     onClick={() => handleFormUnitChange(u.id)}
-                    className={`p-3 rounded-2xl border-2 text-left transition cursor-pointer ${
+                    className={`p-2.5 sm:p-3 rounded-2xl border-2 text-left transition cursor-pointer ${
                       selected
                         ? 'bg-[#163020] border-[#163020] text-white shadow-xs'
                         : 'bg-[#FAF8F5] border-[#E8E3DA] text-[#163020] hover:border-[#163020]'
                     }`}
                   >
-                    <div className="font-extrabold text-sm sm:text-base leading-tight">
+                    <div className="font-extrabold text-xs sm:text-base leading-tight">
                       {info.title}
                     </div>
                     <div
-                      className={`text-[11px] mt-0.5 leading-snug ${
+                      className={`text-[10px] sm:text-[11px] mt-0.5 leading-snug ${
                         selected ? 'text-[#D8E2DC]' : 'text-[#526056]'
                       }`}
                     >
@@ -1772,7 +1792,7 @@ export default function FarmerDashboard() {
             )}
           </div>
 
-          {/* COLLAPSIBLE OPTIONAL SETTINGS (Hidden by default so farmers stay focused) */}
+          {/* COLLAPSIBLE OPTIONAL SETTINGS */}
           <div className="bg-white rounded-3xl border border-[#E8E3DA] overflow-hidden shadow-xs">
             <button
               type="button"
@@ -1960,7 +1980,7 @@ export default function FarmerDashboard() {
         </form>
       )}
 
-      {/* ==================== TAB 2: MY CROPS + INLINE EDIT ==================== */}
+      {/* ==================== TAB 2: MY CROPS + CRATE QR + INLINE EDIT ==================== */}
       {isFarmProfileReady && activeTab === 'crops' && (
         <section className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-4">
           {visibleCrops.length === 0 ? (
@@ -2032,7 +2052,14 @@ export default function FarmerDashboard() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          to={`/passport/${c.id}`}
+                          className="min-h-10 px-3 rounded-xl bg-[#163020] hover:bg-emerald-950 text-[#FAF8F5] text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-[#D96B27]" />
+                          {L.crateQr}
+                        </Link>
                         <button
                           type="button"
                           onClick={() =>
