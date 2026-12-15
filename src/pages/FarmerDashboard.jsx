@@ -10,6 +10,7 @@ import {
   searchCropCatalog,
   getCatalogDisplayName,
 } from '../utils/cropCatalog'
+import { getDropProgress } from '../utils/freshness'
 import {
   UNIT_LIST,
   toKg,
@@ -21,7 +22,6 @@ import {
   getWholesalePricePerKg,
   round2,
 } from '../utils/units'
-import VoiceCropButton from '../components/VoiceCropButton'
 import {
   Camera,
   Navigation,
@@ -52,6 +52,8 @@ import {
   AlertTriangle,
   SlidersHorizontal,
   QrCode,
+  Flame,
+  Clock,
 } from 'lucide-react'
 
 const ORDER_STEPS = [
@@ -70,7 +72,19 @@ const OFFER_BADGE = {
   Cancelled: 'bg-slate-200 text-slate-700',
 }
 
-// Self-contained localized labels so Farmer Studio always translates cleanly in EN / GU / HI
+function getDefaultCutoffInput() {
+  const dt = new Date(Date.now() + 36 * 60 * 60 * 1000)
+  dt.setHours(18, 0, 0, 0)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`
+}
+
+function getFutureDateStr(daysAhead = 2) {
+  const dt = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000)
+  return dt.toISOString().split('T')[0]
+}
+
+// Self-contained localized labels so Farmer Studio translates cleanly in EN / GU / HI
 const UI = {
   en: {
     studioTag: 'Farmer Studio',
@@ -78,7 +92,6 @@ const UI = {
     tabCrops: 'My Crops',
     tabOrders: 'Orders',
     tabBids: 'Bulk Bids',
-    profileSaved: 'Farm Profile Saved',
     profileSetupTitle: 'Step 1: Save Your Farm Details Once',
     profileSetupSub:
       'Fill this one time. Your Farm ID, phone, and GPS attach automatically to every crop.',
@@ -107,7 +120,17 @@ const UI = {
     photoReady: 'Photo Ready',
     step2Title: '2. Choose Unit, Your Rate & Total Stock',
     unitHint: 'Pick the weight unit you normally use to quote rates:',
-    verifyFieldHint: 'Voice filled — please verify this number',
+    saleModeTitle: 'How do you want to sell this harvest?',
+    instantTitle: 'Ready Now (Instant Sale)',
+    instantSub: 'Already harvested — buyers order immediately.',
+    dropTitle: 'Harvest Drop (Pre-Book)',
+    dropSub: 'Buyers pre-book before you pick — zero waste.',
+    dropCutoffLabel: 'Pre-Booking Closes At',
+    dropHarvestDateLabel: 'Scheduled Harvest Date',
+    dropFreeGoalLabel: 'Community Goal for Free Delivery (kg)',
+    dropFreeGoalHint:
+      'Once total bookings hit this weight, delivery becomes FREE for everyone.',
+    dropSummaryTag: 'Harvest Drop Active',
     unitCards: {
       kg: { short: 'kg', title: '1 kg', sub: 'Daily vegetables & fruits' },
       man: {
@@ -124,7 +147,7 @@ const UI = {
     yourPrice: 'Your Farm Price',
     totalStock: 'Total Stock Available',
     marketPrice: 'Market / Shop Price (Optional)',
-    marketHint: 'Leave blank or tap +20% to show buyers how much they save.',
+    marketHint: 'Leave blank or tap +15% / +25% to show buyers their savings.',
     marketWarn: 'Market price is lower than your farm price. Enter price per',
     summaryTitle: 'Check Before Publishing',
     summaryListing: 'You are listing',
@@ -148,6 +171,7 @@ const UI = {
     allowPickup: 'Allow Free Farm Pickup (₹0)',
     allowDelivery: 'Allow Scheduled Delivery',
     publishBtn: 'Publish Harvest',
+    publishDropBtn: 'Launch Harvest Drop',
     publishing: 'Publishing...',
     noCrops: 'No crops listed yet. Tap "Sell Crop" to add your first harvest.',
     crateQr: 'Crate QR',
@@ -174,7 +198,6 @@ const UI = {
     tabCrops: 'મારા પાક',
     tabOrders: 'ઓર્ડર',
     tabBids: 'જથ્થાબંધ બોલી',
-    profileSaved: 'ફાર્મ પ્રોફાઇલ સેવ છે',
     profileSetupTitle: 'પગલું ૧: તમારા ખેતરની વિગત એકવાર સેવ કરો',
     profileSetupSub:
       'આ ફક્ત એક જ વાર ભરવાનું છે. તમારું ફાર્મ ID, મોબાઈલ અને GPS દરેક પાકમાં ઓટોમેટિક આવી જશે.',
@@ -203,7 +226,17 @@ const UI = {
     photoReady: 'ફોટો તૈયાર છે',
     step2Title: '૨. માપ, તમારો ભાવ અને કુલ જથ્થો',
     unitHint: 'તમે જે માપમાં ભાવ બોલો છો તે પસંદ કરો:',
-    verifyFieldHint: 'વોઇસથી ભરાયેલ — આ આંકડો તપાસી લો',
+    saleModeTitle: 'આ પાક તમે કેવી રીતે વેચવા માંગો છો?',
+    instantTitle: 'તૈયાર સ્ટોક (તરત વેચાણ)',
+    instantSub: 'પાક તૈયાર છે — ગ્રાહકો તરત ઓર્ડર કરી શકે.',
+    dropTitle: 'હાર્વેસ્ટ ડ્રોપ (પ્રી-બુકિંગ)',
+    dropSub: 'ઉતારતા પહેલા ઓર્ડર લો — બિલકુલ બગાડ નહીં.',
+    dropCutoffLabel: 'બુકિંગ બંધ થવાનો સમય',
+    dropHarvestDateLabel: 'લણણીની તારીખ',
+    dropFreeGoalLabel: 'ફ્રી ડિલિવરી માટે કુલ લક્ષ્ય (કિલો)',
+    dropFreeGoalHint:
+      'કુલ બુકિંગ આટલા કિલો થતાં જ બધા ગ્રાહકો માટે ડિલિવરી ફ્રી થઈ જશે.',
+    dropSummaryTag: 'હાર્વેસ્ટ ડ્રોપ ચાલુ',
     unitCards: {
       kg: { short: 'કિલો', title: '૧ કિલો', sub: 'શાકભાજી અને ફળો માટે' },
       man: {
@@ -220,7 +253,7 @@ const UI = {
     yourPrice: 'તમારો ખેતર ભાવ',
     totalStock: 'તમારી પાસે કુલ સ્ટોક',
     marketPrice: 'બજાર / દુકાન ભાવ (વૈકલ્પિક)',
-    marketHint: 'ખાલી રાખો અથવા +20% પર ક્લિક કરો જેથી ગ્રાહકને બચત દેખાય.',
+    marketHint: 'ખાલી રાખો અથવા +15% / +25% પર ક્લિક કરો.',
     marketWarn: 'બજાર ભાવ તમારા ભાવ કરતા ઓછો છે. ભાવ લખો પ્રતિ',
     summaryTitle: 'સબમિટ કરતા પહેલા તપાસો',
     summaryListing: 'તમે વેચવા મૂકી રહ્યા છો:',
@@ -245,6 +278,7 @@ const UI = {
     allowPickup: 'ખેતર પરથી ફ્રી પિકઅપ (₹0)',
     allowDelivery: 'ઘરે ડિલિવરી ઉપલબ્ધ',
     publishBtn: 'પાક વેચવા મૂકો',
+    publishDropBtn: 'હાર્વેસ્ટ ડ્રોપ શરૂ કરો',
     publishing: 'સબમિટ થઈ રહ્યું છે...',
     noCrops:
       'હજુ કોઈ પાક ઉમેર્યો નથી. પહેલો પાક મૂકવા "પાક વેચો" પર ક્લિક કરો.',
@@ -272,7 +306,6 @@ const UI = {
     tabCrops: 'मेरी फसलें',
     tabOrders: 'ऑर्डर',
     tabBids: 'थोक बोली',
-    profileSaved: 'फार्म प्रोफ़ाइल सेव है',
     profileSetupTitle: 'चरण 1: अपने फार्म की जानकारी एक बार सेव करें',
     profileSetupSub:
       'इसे सिर्फ़ एक बार भरना है। आपकी फार्म ID, मोबाइल और GPS हर फसल में अपने-आप जुड़ जाएंगे।',
@@ -301,7 +334,17 @@ const UI = {
     photoReady: 'फोटो तैयार है',
     step2Title: '2. इकाई, आपका भाव और कुल स्टॉक',
     unitHint: 'वह वजन इकाई चुनें जिसमें आप भाव तय करते हैं:',
-    verifyFieldHint: 'वॉइस से भरा गया — कृपया यह नंबर जांचें',
+    saleModeTitle: 'आप यह फसल कैसे बेचना चाहते हैं?',
+    instantTitle: 'तैयार स्टॉक (तुरंत बिक्री)',
+    instantSub: 'फसल तैयार है — खरीदार अभी ऑर्डर कर सकते हैं।',
+    dropTitle: 'हार्वेस्ट ड्रॉप (प्री-बुकिंग)',
+    dropSub: 'तोड़ने से पहले ऑर्डर लें — कोई बर्बादी नहीं।',
+    dropCutoffLabel: 'बुकिंग बंद होने का समय',
+    dropHarvestDateLabel: 'कटाई की तारीख',
+    dropFreeGoalLabel: 'मुफ़्त डिलीवरी के लिए कुल लक्ष्य (किग्रा)',
+    dropFreeGoalHint:
+      'कुल बुकिंग इस वजन तक पहुंचते ही सभी खरीदारों के लिए डिलीवरी मुफ़्त हो जाएगी।',
+    dropSummaryTag: 'हार्वेस्ट ड्रॉप चालू',
     unitCards: {
       kg: { short: 'किग्रा', title: '1 किग्रा', sub: 'रोज़ाना सब्ज़ी व फल' },
       man: {
@@ -318,7 +361,7 @@ const UI = {
     yourPrice: 'आपका खेत भाव',
     totalStock: 'कुल उपलब्ध स्टॉक',
     marketPrice: 'बाज़ार / दुकान भाव (वैकल्पिक)',
-    marketHint: 'खाली छोड़ें या +20% दबाएं ताकि खरीदार को बचत दिखे।',
+    marketHint: 'खाली छोड़ें या +15% / +25% दबाएं।',
     marketWarn: 'बाज़ार भाव आपके खेत भाव से कम है। भाव लिखें प्रति',
     summaryTitle: 'डालने से पहले जांचें',
     summaryListing: 'आप बेचने के लिए डाल रहे हैं:',
@@ -343,6 +386,7 @@ const UI = {
     allowPickup: 'खेत से मुफ़्त पिकअप (₹0)',
     allowDelivery: 'होम डिलीवरी उपलब्ध',
     publishBtn: 'फसल बेचने के लिए डालें',
+    publishDropBtn: 'हार्वेस्ट ड्रॉप शुरू करें',
     publishing: 'सबमिट हो रहा है...',
     noCrops:
       'अभी कोई फसल नहीं डाली गई। पहली फसल जोड़ने के लिए "फसल बेचें" पर क्लिक करें।',
@@ -446,13 +490,12 @@ export default function FarmerDashboard() {
     farm_lon: '',
   })
 
-  // Simple Guided Harvest Form State
+  // Clean Guided Harvest Form State (Instant or Harvest Drop)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [cropError, setCropError] = useState('')
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
-  const [voiceVerifyHighlight, setVoiceVerifyHighlight] = useState(false)
   const [deletingCropId, setDeletingCropId] = useState(null)
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
 
@@ -481,6 +524,9 @@ export default function FarmerDashboard() {
   const todayStr = new Date().toISOString().split('T')[0]
 
   const [form, setForm] = useState({
+    listing_type: 'instant',
+    drop_cutoff_local: getDefaultCutoffInput(),
+    batch_free_delivery_kg: '50',
     crop_name: '',
     crop_name_gu: '',
     crop_name_hi: '',
@@ -606,24 +652,20 @@ export default function FarmerDashboard() {
     )
   }
 
-  // Apply parsed voice data cleanly (human-in-the-loop: never auto-submits!)
-  const handleVoiceParsed = (parsed) => {
+  // Toggle between Ready Now and Harvest Drop cleanly
+  const handleSaleModeChange = (mode) => {
     setForm((prev) => ({
       ...prev,
-      ...(parsed.crop
-        ? {
-            crop_name: parsed.crop.en,
-            crop_name_gu: parsed.crop.gu,
-            crop_name_hi: parsed.crop.hi,
-            category: parsed.crop.category,
-          }
-        : {}),
-      ...(parsed.unit ? { unit: parsed.unit } : {}),
-      ...(parsed.price != null ? { price_in_unit: formatNum(parsed.price) } : {}),
-      ...(parsed.stock != null ? { stock_in_unit: formatNum(parsed.stock) } : {}),
+      listing_type: mode,
+      drop_cutoff_local:
+        mode === 'harvest_drop'
+          ? prev.drop_cutoff_local || getDefaultCutoffInput()
+          : prev.drop_cutoff_local,
+      next_harvest_date:
+        mode === 'harvest_drop' && prev.next_harvest_date === todayStr
+          ? getFutureDateStr(2)
+          : prev.next_harvest_date,
     }))
-    setVoiceVerifyHighlight(Boolean(parsed.needsVerify))
-    setCatalogOpen(false)
     setCropError('')
   }
 
@@ -677,7 +719,6 @@ export default function FarmerDashboard() {
       retail_price_in_unit: convertPrice(prev.retail_price_in_unit),
       stock_in_unit: convertQty(prev.stock_in_unit),
     }))
-    setVoiceVerifyHighlight(false)
   }
 
   const handleMinOrderUnitChange = (nextMinUnit) => {
@@ -702,6 +743,7 @@ export default function FarmerDashboard() {
   }
 
   // Live conversion numbers
+  const isDropMode = form.listing_type === 'harvest_drop'
   const unitShort = uMap[form.unit]?.short || 'kg'
   const previewPriceKg =
     Number(form.price_in_unit) > 0
@@ -726,6 +768,13 @@ export default function FarmerDashboard() {
   const retailLowerWarning =
     hasMarketInput && previewPriceKg > 0 && previewRetailKg < previewPriceKg
   const totalHarvestValue = Math.round(previewStockKg * previewPriceKg)
+  const effectiveDropGoalKg =
+    previewStockKg > 0
+      ? Math.min(
+          previewStockKg,
+          Math.max(1, round2(form.batch_free_delivery_kg || 50))
+        )
+      : Math.max(1, round2(form.batch_free_delivery_kg || 50))
 
   // GPS + Profile Save
   const handleAutoDetectFarmGps = async () => {
@@ -905,6 +954,27 @@ export default function FarmerDashboard() {
       return
     }
 
+    let cutoffIso = null
+    let dropTarget = null
+    let dropFreeGoal = 50
+
+    if (isDropMode) {
+      const cutoffDate = new Date(form.drop_cutoff_local)
+      if (
+        Number.isNaN(cutoffDate.getTime()) ||
+        cutoffDate.getTime() <= Date.now()
+      ) {
+        setCropError('Please pick a future Pre-Booking Cutoff date & time.')
+        return
+      }
+      cutoffIso = cutoffDate.toISOString()
+      dropTarget = stockKg
+      dropFreeGoal = Math.min(
+        stockKg,
+        Math.max(1, round2(form.batch_free_delivery_kg || 50))
+      )
+    }
+
     setSubmitting(true)
     const { error } = await supabase.from('crops').insert([
       {
@@ -917,6 +987,10 @@ export default function FarmerDashboard() {
         crop_name_hi: form.crop_name_hi.trim() || cropName,
         category: form.category,
         preferred_unit: form.unit,
+        listing_type: form.listing_type,
+        drop_target_kg: dropTarget,
+        drop_cutoff_at: cutoffIso,
+        batch_free_delivery_kg: dropFreeGoal,
         price_per_kg: farmPriceKg,
         retail_price_per_kg: retailPriceKg,
         stock_kg: stockKg,
@@ -944,9 +1018,16 @@ export default function FarmerDashboard() {
       return
     }
 
-    notify(`${cropName} submitted for approval!`)
+    notify(
+      isDropMode
+        ? `${cropName} Harvest Drop submitted for approval!`
+        : `${cropName} submitted for approval!`
+    )
     setForm((prev) => ({
       ...prev,
+      listing_type: 'instant',
+      drop_cutoff_local: getDefaultCutoffInput(),
+      batch_free_delivery_kg: '50',
       crop_name: '',
       crop_name_gu: '',
       crop_name_hi: '',
@@ -955,10 +1036,10 @@ export default function FarmerDashboard() {
       stock_in_unit: '',
       min_order_in_unit: '1',
       min_order_unit: 'kg',
+      next_harvest_date: todayStr,
       image_url: '',
       description: '',
     }))
-    setVoiceVerifyHighlight(false)
     setShowAdvanced(false)
     await fetchAllData()
     setActiveTab('crops')
@@ -1042,16 +1123,26 @@ export default function FarmerDashboard() {
       return
     }
 
+    const updatePayload = {
+      preferred_unit: editForm.unit,
+      price_per_kg: priceKg,
+      retail_price_per_kg: retailKg,
+      stock_kg: stockKg,
+      min_order_kg: minKg,
+    }
+
+    // Keep drop_target_kg logically >= stock_kg if farmer expands a Harvest Drop lot
+    if (crop.listing_type === 'harvest_drop') {
+      updatePayload.drop_target_kg = Math.max(
+        round2(crop.drop_target_kg || 0),
+        stockKg
+      )
+    }
+
     setSavingEdit(true)
     const { error } = await supabase
       .from('crops')
-      .update({
-        preferred_unit: editForm.unit,
-        price_per_kg: priceKg,
-        retail_price_per_kg: retailKg,
-        stock_kg: stockKg,
-        min_order_kg: minKg,
-      })
+      .update(updatePayload)
       .eq('id', crop.id)
 
     setSavingEdit(false)
@@ -1170,10 +1261,6 @@ export default function FarmerDashboard() {
 
   const inputClass =
     'w-full min-h-12 px-3.5 bg-white border border-[#D8D2C5] rounded-xl text-base text-[#163020] outline-none focus:border-[#163020]'
-
-  const verifyInputClass = voiceVerifyHighlight
-    ? 'w-full min-h-12 px-3.5 bg-amber-50/50 border-2 border-amber-500 rounded-xl text-base text-[#163020] outline-none focus:border-[#163020]'
-    : inputClass
 
   return (
     <div className="space-y-5 pb-24 md:pb-8">
@@ -1456,12 +1543,9 @@ export default function FarmerDashboard() {
         </div>
       )}
 
-      {/* ==================== TAB 1: VOICE-FIRST + EASY 2-STEP SELL CROP ==================== */}
+      {/* ==================== TAB 1: CLEAN 2-STEP SELL CROP + HARVEST DROPS ==================== */}
       {isFarmProfileReady && activeTab === 'sell' && (
         <form onSubmit={handleSubmitCrop} className="space-y-5">
-          {/* VOICE-FIRST FIELD LISTING BAR (Bol Ke Becho) */}
-          <VoiceCropButton lang={lang} onVoiceParsed={handleVoiceParsed} />
-
           {cropError && (
             <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1469,7 +1553,7 @@ export default function FarmerDashboard() {
             </div>
           )}
 
-          {/* CARD 1: CROP & PHOTO */}
+          {/* CARD 1: CROP, PHOTO & SALE MODE */}
           <div className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-4">
             <h2 className="font-editorial text-xl font-extrabold text-[#163020]">
               {L.step1Title}
@@ -1636,6 +1720,148 @@ export default function FarmerDashboard() {
                 </div>
               </div>
             </div>
+
+            {/* SIMPLE 2-OPTION SALE MODE: READY NOW vs HARVEST DROP */}
+            <div className="pt-2 border-t border-[#E8E3DA] space-y-2.5">
+              <div className="text-xs font-extrabold text-[#163020]">
+                {L.saleModeTitle}
+              </div>
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleSaleModeChange('instant')}
+                  className={`p-3.5 rounded-2xl border-2 text-left transition cursor-pointer flex items-start gap-3 ${
+                    !isDropMode
+                      ? 'bg-[#163020] border-[#163020] text-[#FAF8F5]'
+                      : 'bg-[#FAF8F5] border-[#E8E3DA] text-[#163020] hover:border-[#163020]'
+                  }`}
+                >
+                  <Package
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      !isDropMode ? 'text-[#D96B27]' : 'text-[#163020]'
+                    }`}
+                  />
+                  <div>
+                    <div className="font-extrabold text-sm">
+                      {L.instantTitle}
+                    </div>
+                    <div
+                      className={`text-xs mt-0.5 ${
+                        !isDropMode ? 'text-[#D8E2DC]' : 'text-[#526056]'
+                      }`}
+                    >
+                      {L.instantSub}
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSaleModeChange('harvest_drop')}
+                  className={`p-3.5 rounded-2xl border-2 text-left transition cursor-pointer flex items-start gap-3 ${
+                    isDropMode
+                      ? 'bg-[#D96B27] border-[#D96B27] text-white'
+                      : 'bg-[#FAF8F5] border-[#E8E3DA] text-[#163020] hover:border-[#D96B27]'
+                  }`}
+                >
+                  <Flame
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      isDropMode ? 'text-white' : 'text-[#D96B27]'
+                    }`}
+                  />
+                  <div>
+                    <div className="font-extrabold text-sm">{L.dropTitle}</div>
+                    <div
+                      className={`text-xs mt-0.5 ${
+                        isDropMode ? 'text-orange-50' : 'text-[#526056]'
+                      }`}
+                    >
+                      {L.dropSub}
+                    </div>
+                  </div>
+                </button>
+              </div>
+
+              {/* Clean 3-Field Harvest Drop Schedule Panel (Only when Harvest Drop is ON) */}
+              {isDropMode && (
+                <div className="p-4 rounded-2xl bg-orange-50/70 border border-[#D96B27]/35 grid sm:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-extrabold text-[#163020] mb-1">
+                      {L.dropCutoffLabel} *
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required={isDropMode}
+                      value={form.drop_cutoff_local}
+                      onChange={(e) =>
+                        setForm({ ...form, drop_cutoff_local: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-extrabold text-[#163020] mb-1">
+                      {L.dropHarvestDateLabel} *
+                    </label>
+                    <input
+                      type="date"
+                      required={isDropMode}
+                      value={form.next_harvest_date}
+                      onChange={(e) =>
+                        setForm({ ...form, next_harvest_date: e.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <label className="text-xs font-extrabold text-[#163020]">
+                        {L.dropFreeGoalLabel}
+                      </label>
+                      <div className="flex gap-1">
+                        {[20, 50, 100].map((kgVal) => (
+                          <button
+                            key={kgVal}
+                            type="button"
+                            onClick={() =>
+                              setForm({
+                                ...form,
+                                batch_free_delivery_kg: String(kgVal),
+                              })
+                            }
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold cursor-pointer ${
+                              Number(form.batch_free_delivery_kg) === kgVal
+                                ? 'bg-[#163020] text-white'
+                                : 'bg-white border border-[#D8D2C5] text-[#163020]'
+                            }`}
+                          >
+                            {kgVal}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={form.batch_free_delivery_kg}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          batch_free_delivery_kg: e.target.value,
+                        })
+                      }
+                      className={inputClass}
+                    />
+                    <div className="text-[11px] text-[#526056] mt-1">
+                      {L.dropFreeGoalHint}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* CARD 2: UNIT, YOUR RATE & TOTAL STOCK */}
@@ -1698,17 +1924,11 @@ export default function FarmerDashboard() {
                       : '5000'
                   }
                   value={form.price_in_unit}
-                  onChange={(e) => {
+                  onChange={(e) =>
                     setForm({ ...form, price_in_unit: e.target.value })
-                    setVoiceVerifyHighlight(false)
-                  }}
-                  className={verifyInputClass}
+                  }
+                  className={inputClass}
                 />
-                {voiceVerifyHighlight && (
-                  <div className="mt-1 text-[11px] font-bold text-amber-800">
-                    {L.verifyFieldHint}
-                  </div>
-                )}
                 {previewPriceKg > 0 && (
                   <div className="mt-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#163020]">
                     = ₹{previewTiers.kg}/{uMap.kg.short} • ₹{previewTiers.man}/
@@ -1736,17 +1956,11 @@ export default function FarmerDashboard() {
                       : '2'
                   }
                   value={form.stock_in_unit}
-                  onChange={(e) => {
+                  onChange={(e) =>
                     setForm({ ...form, stock_in_unit: e.target.value })
-                    setVoiceVerifyHighlight(false)
-                  }}
-                  className={verifyInputClass}
+                  }
+                  className={inputClass}
                 />
-                {voiceVerifyHighlight && (
-                  <div className="mt-1 text-[11px] font-bold text-amber-800">
-                    {L.verifyFieldHint}
-                  </div>
-                )}
                 {previewStockKg > 0 && (
                   <div className="mt-1.5 px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA] text-xs font-bold text-[#163020]">
                     = {formatWeightLocal(previewStockKg, uMap)}
@@ -1816,9 +2030,18 @@ export default function FarmerDashboard() {
             {/* PLAIN-LANGUAGE CONFIRMATION SUMMARY BOX */}
             {previewPriceKg > 0 && previewStockKg > 0 && !retailLowerWarning && (
               <div className="p-4 rounded-2xl bg-[#FAF8F5] border-2 border-[#163020]/15 space-y-2">
-                <div className="text-xs font-extrabold uppercase tracking-wide text-[#D96B27] flex items-center gap-1.5">
-                  <Scale className="w-4 h-4" />
-                  {L.summaryTitle}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold uppercase tracking-wide text-[#D96B27] flex items-center gap-1.5">
+                    <Scale className="w-4 h-4" />
+                    {L.summaryTitle}
+                  </div>
+                  {isDropMode && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D96B27] text-white text-[11px] font-extrabold">
+                      <Flame className="w-3 h-3" />
+                      {L.dropSummaryTag} • Free Delivery @ {effectiveDropGoalKg}{' '}
+                      {uMap.kg.short}
+                    </span>
+                  )}
                 </div>
                 <p className="text-sm font-bold text-[#163020] leading-relaxed">
                   {L.summaryListing}{' '}
@@ -1930,19 +2153,24 @@ export default function FarmerDashboard() {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-[#526056] mb-1">
-                      {L.harvestDate}
-                    </label>
-                    <input
-                      type="date"
-                      value={form.next_harvest_date}
-                      onChange={(e) =>
-                        setForm({ ...form, next_harvest_date: e.target.value })
-                      }
-                      className="w-full min-h-11 px-3 bg-white border border-[#D8D2C5] rounded-xl text-sm text-[#163020]"
-                    />
-                  </div>
+                  {!isDropMode && (
+                    <div>
+                      <label className="block text-xs font-bold text-[#526056] mb-1">
+                        {L.harvestDate}
+                      </label>
+                      <input
+                        type="date"
+                        value={form.next_harvest_date}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            next_harvest_date: e.target.value,
+                          })
+                        }
+                        className="w-full min-h-11 px-3 bg-white border border-[#D8D2C5] rounded-xl text-sm text-[#163020]"
+                      />
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-bold text-[#526056] mb-1">
@@ -2021,6 +2249,11 @@ export default function FarmerDashboard() {
                 <Loader2 className="w-5 h-5 animate-spin" />
                 {L.publishing}
               </>
+            ) : isDropMode ? (
+              <>
+                <Flame className="w-5 h-5" />
+                {L.publishDropBtn}
+              </>
             ) : (
               <>
                 <CheckCircle className="w-5 h-5" />
@@ -2031,7 +2264,7 @@ export default function FarmerDashboard() {
         </form>
       )}
 
-      {/* ==================== TAB 2: MY CROPS + CRATE QR + INLINE EDIT ==================== */}
+      {/* ==================== TAB 2: MY CROPS + DROP PROGRESS + CRATE QR ==================== */}
       {isFarmProfileReady && activeTab === 'crops' && (
         <section className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-4">
           {visibleCrops.length === 0 ? (
@@ -2052,6 +2285,7 @@ export default function FarmerDashboard() {
                 const tiers = getPriceTiers(c.price_per_kg)
                 const editShort = uMap[editForm.unit]?.short || 'kg'
                 const emoji = CATEGORY_STYLE[c.category]?.emoji || '🌱'
+                const drop = getDropProgress(c)
 
                 return (
                   <div
@@ -2077,6 +2311,12 @@ export default function FarmerDashboard() {
                             <span className="px-2 py-0.5 rounded-full bg-white border border-[#E8E3DA] text-[#526056] text-[10px] font-extrabold">
                               {t[c.category] || c.category}
                             </span>
+                            {drop.isDrop && (
+                              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#D96B27]/15 text-[#D96B27] text-[10px] font-extrabold">
+                                <Flame className="w-3 h-3" />
+                                Drop • {drop.fillPct}% booked
+                              </span>
+                            )}
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                                 c.approval_status === 'Approved'
@@ -2099,6 +2339,14 @@ export default function FarmerDashboard() {
                             <strong className="text-[#163020]">
                               {formatWeightLocal(c.stock_kg, uMap)}
                             </strong>
+                            {drop.isDrop && (
+                              <span className="ml-2 inline-flex items-center gap-1 text-[#D96B27] font-bold">
+                                <Clock className="w-3 h-3" />
+                                {drop.isClosed
+                                  ? 'Cutoff Passed'
+                                  : `${formatNum(drop.reservedKg)}/${formatNum(drop.targetKg)} ${uMap.kg.short} reserved`}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>

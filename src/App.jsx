@@ -68,12 +68,33 @@ import {
   Check,
   QrCode,
   Clock,
+  Flame,
 } from 'lucide-react'
 
-// ---------------- HOME FRESH PAGE (EARTH & PAPER) ----------------
+// ---------------- HOME FRESH PAGE (EARTH & PAPER + LIVE HARVEST DROPS) ----------------
 function HomePage() {
-  const { t, crops, userLoc, dataLoading } = useApp()
+  const { t, lang, crops, userLoc, dataLoading } = useApp()
   const [selectedCategory, setSelectedCategory] = useState('All')
+
+  const liveDrops = useMemo(() => {
+    return crops
+      .filter((c) => {
+        if (c.approval_status !== 'Approved') return false
+        const d = getDropProgress(c)
+        return d.isDrop && !d.isClosed && Number(c.stock_kg) > 0
+      })
+      .map((c) => ({
+        ...c,
+        distanceKm: getDistanceKm(
+          userLoc.lat,
+          userLoc.lon,
+          c.latitude,
+          c.longitude
+        ),
+      }))
+      .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999))
+      .slice(0, 3)
+  }, [crops, userLoc])
 
   const nearbyCrops = useMemo(() => {
     return crops
@@ -136,6 +157,50 @@ function HomePage() {
           </Link>
         </div>
       </section>
+
+      {/* LIVE HARVEST DROPS SPOTLIGHT (Appears automatically when farmers schedule drops) */}
+      {liveDrops.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#D96B27]">
+                <Flame className="w-3.5 h-3.5" />
+                {lang === 'gu'
+                  ? 'ઝીરો-વેસ્ટ પ્રિ-બુકિંગ'
+                  : lang === 'hi'
+                  ? 'ज़ीरो-वेस्ट प्री-बुकिंग'
+                  : 'Zero-Waste Pre-Booking'}
+              </span>
+              <h2 className="font-editorial text-2xl sm:text-3xl font-extrabold text-[#163020] mt-0.5">
+                {lang === 'gu'
+                  ? 'લાઈવ હાર્વેસ્ટ ડ્રોપ્સ'
+                  : lang === 'hi'
+                  ? 'लाइव हार्वेस्ट ड्रॉप्स'
+                  : 'Live Harvest Drops'}
+              </h2>
+              <p className="text-xs text-[#526056] mt-0.5">
+                {lang === 'gu'
+                  ? 'ખેડૂત પાક ઉતારે તે પહેલાં બુક કરો — કુલ લક્ષ્ય પૂરું થતાં ડિલિવરી ફ્રી.'
+                  : lang === 'hi'
+                  ? 'किसान के तोड़ने से पहले प्री-बुक करें — सामूहिक लक्ष्य पूरा होने पर डिलीवरी मुफ़्त।'
+                  : 'Pre-book before the farmer harvests — collective batch bookings unlock FREE delivery.'}
+              </p>
+            </div>
+            <Link
+              to="/market"
+              className="text-sm font-bold text-[#D96B27] hover:underline"
+            >
+              {t.viewAll} →
+            </Link>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {liveDrops.map((crop) => (
+              <CropCard key={crop.id} crop={crop} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Nearby Harvests Feed with All 10 Global Category Pills */}
       <section className="space-y-4">
@@ -219,7 +284,7 @@ function HomePage() {
   )
 }
 
-// ---------------- SHAREABLE 3-UNIT CROP DETAIL + FAIR-SHARE + PASSPORT (/crop/:id) ----------------
+// ---------------- SHAREABLE 3-UNIT CROP DETAIL + DROP TRACKER + FAIR-SHARE (/crop/:id) ----------------
 function CropDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -288,6 +353,22 @@ function CropDetailPage() {
   const shownUnitRate = priceFromPerKg(effectivePriceKg, unit)
   const shownRetailRate = priceFromPerKg(retailPriceKg, unit)
   const lineTotal = Math.round(qtyKg * effectivePriceKg)
+
+  // Live Harvest Drop preview including buyer's currently selected weight
+  const reservedAfterOrder = round2(drop.reservedKg + Math.max(0, qtyKg))
+  const previewAddPct =
+    drop.targetKg > 0
+      ? Math.min(
+          100 - drop.fillPct,
+          Math.round((Math.max(0, qtyKg) / drop.targetKg) * 100)
+        )
+      : 0
+  const unlockedWithOrder =
+    drop.isDrop && reservedAfterOrder >= drop.freeThresholdKg
+  const kgStillNeededAfter = Math.max(
+    0,
+    round2(drop.freeThresholdKg - reservedAfterOrder)
+  )
 
   const handleUnitChange = (nextUnit) => {
     if (nextUnit === unit) return
@@ -386,7 +467,80 @@ function CropDetailPage() {
             </h1>
             <p className="text-sm text-[#526056] mt-2">{crop.description}</p>
 
-            <div className="grid grid-cols-2 gap-2.5 mt-5 text-xs">
+            {/* LIVE HARVEST DROP TRACKER PANEL */}
+            {drop.isDrop && (
+              <div className="mt-4 p-4 rounded-2xl bg-orange-50/75 border border-[#D96B27]/40 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#D96B27]">
+                    <Flame className="w-4 h-4" />
+                    Scheduled Harvest Drop
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                      drop.isClosed
+                        ? 'bg-slate-800 text-white'
+                        : 'bg-[#163020] text-[#FAF8F5]'
+                    }`}
+                  >
+                    <Clock className="w-3 h-3 text-[#D96B27]" />
+                    {drop.isClosed
+                      ? 'Pre-Booking Closed'
+                      : drop.timeLeftLabel
+                      ? `Closes in ${drop.timeLeftLabel}`
+                      : 'Pre-Booking Open'}
+                  </span>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-[#163020]">
+                    <span>
+                      {formatNum(drop.reservedKg)} / {formatNum(drop.targetKg)}{' '}
+                      kg reserved
+                    </span>
+                    <span className="text-[#D96B27]">{drop.fillPct}%</span>
+                  </div>
+                  <div className="h-3 w-full rounded-full bg-[#E8E3DA] overflow-hidden flex">
+                    <div
+                      style={{ width: `${drop.fillPct}%` }}
+                      className="h-full bg-[#163020] transition-all duration-300"
+                    />
+                    {previewAddPct > 0 && !drop.isClosed && (
+                      <div
+                        style={{ width: `${previewAddPct}%` }}
+                        className="h-full bg-[#D96B27]/80 transition-all duration-300"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="text-xs font-bold flex items-center gap-1.5">
+                  <Truck
+                    className={`w-4 h-4 shrink-0 ${
+                      unlockedWithOrder ? 'text-emerald-700' : 'text-[#526056]'
+                    }`}
+                  />
+                  {drop.freeDeliveryUnlocked ? (
+                    <span className="text-emerald-800">
+                      Community goal reached ({drop.freeThresholdKg} kg) — FREE
+                      delivery unlocked for everyone!
+                    </span>
+                  ) : unlockedWithOrder ? (
+                    <span className="text-emerald-800">
+                      Your order unlocks FREE delivery (₹0) for this Harvest
+                      Drop!
+                    </span>
+                  ) : (
+                    <span className="text-[#526056]">
+                      {formatNum(kgStillNeededAfter)} kg more in this community
+                      batch unlocks FREE delivery (goal: {drop.freeThresholdKg}{' '}
+                      kg).
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 mt-4 text-xs">
               <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA]">
                 <div className="text-[#526056] flex items-center gap-1">
                   <Leaf className="w-3.5 h-3.5 text-[#163020]" /> Method
@@ -510,6 +664,8 @@ function CropDetailPage() {
               >
                 {drop.isClosed
                   ? 'Drop Closed — Harvesting'
+                  : drop.isDrop
+                  ? `Pre-Book ${formatNum(qtyInput || 0)} ${getUnitShortLabel(unit, lang)} — ₹${lineTotal}`
                   : `Add ${formatNum(qtyInput || 0)} ${getUnitShortLabel(unit, lang)} — ₹${lineTotal}`}
               </button>
             </div>
@@ -535,7 +691,7 @@ function CropDetailPage() {
         retailPricePerKg={retailPriceKg}
         qtyKg={qtyKg > 0 ? qtyKg : minQtyKg}
         lang={lang}
-        dropFreeDelivery={drop.freeDeliveryUnlocked}
+        dropFreeDelivery={unlockedWithOrder}
       />
 
       <div className="bg-white rounded-3xl border border-[#E8E3DA] p-6">
@@ -725,7 +881,7 @@ function FarmStorefrontPage() {
   )
 }
 
-// ---------------- ADMIN MODERATION CONSOLE (TABS + UNAPPROVE + QR) ----------------
+// ---------------- ADMIN MODERATION CONSOLE (TABS + UNAPPROVE + QR + DROP BADGE) ----------------
 function AdminPage() {
   const {
     isAdmin,
@@ -843,8 +999,8 @@ function AdminPage() {
           </h1>
         </div>
         <div className="text-xs text-[#D8E2DC]">
-          Approved crops activate their Digital Harvest Passport &amp; Crate QR
-          automatically
+          Approved crops activate their Digital Harvest Passport, Crate QR &amp;
+          Live Harvest Drop status automatically
         </div>
       </div>
 
@@ -941,6 +1097,12 @@ function AdminPage() {
                     <div className="min-w-0">
                       <div className="font-bold text-[#163020] text-sm flex flex-wrap items-center gap-1.5">
                         <span>{getLocalizedCropName(c, lang)}</span>
+                        {c.listing_type === 'harvest_drop' && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] px-2 py-0.5 rounded-full bg-[#D96B27]/15 text-[#D96B27] font-extrabold">
+                            <Flame className="w-3 h-3" />
+                            Drop
+                          </span>
+                        )}
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-[#E8E3DA] text-[#526056] font-extrabold">
                           {t[c.category] || c.category}
                         </span>

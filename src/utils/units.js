@@ -124,17 +124,34 @@ export function calculateCartBreakdown(
 ) {
   return cartItems.reduce(
     (acc, item) => {
+      const crop = item.crop || {}
       const qty = round2(item.qty)
-      const unitPrice = round2(item.crop?.price_per_kg)
+      const unitPrice = round2(crop.price_per_kg)
       const sub = Math.round(qty * unitPrice)
       const pFee = Math.round(sub * 0.05)
-      const dFee = fulfillmentType === 'Farm Pickup' ? 0 : sub >= 500 ? 0 : 30
+
+      // Exact mirror of Supabase place_cart_order community free-delivery unlock
+      const stockKg = Math.max(0, round2(crop.stock_kg || 0))
+      const effectiveTarget = Math.max(
+        round2(crop.drop_target_kg || stockKg),
+        stockKg
+      )
+      const reservedAfter = round2(effectiveTarget - stockKg + qty)
+      const dropFree =
+        crop.listing_type === 'harvest_drop' &&
+        crop.batch_free_delivery_kg != null &&
+        reservedAfter >= round2(crop.batch_free_delivery_kg)
+
+      const dFee =
+        fulfillmentType === 'Farm Pickup' || dropFree || sub >= 500 ? 0 : 30
+
       return {
         subtotal: acc.subtotal + sub,
         platformFee: acc.platformFee + pFee,
         deliveryFee: acc.deliveryFee + dFee,
+        hasDropFreeDelivery: acc.hasDropFreeDelivery || dropFree,
       }
     },
-    { subtotal: 0, platformFee: 0, deliveryFee: 0 }
+    { subtotal: 0, platformFee: 0, deliveryFee: 0, hasDropFreeDelivery: false }
   )
 }

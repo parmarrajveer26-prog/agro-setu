@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { getLocalizedCropName } from '../translations'
 import { CATEGORY_STYLE } from '../utils/cropCatalog'
+import { getDropProgress, getFreshnessInfo } from '../utils/freshness'
 import {
   formatNum,
   formatWeightSmart,
@@ -19,10 +20,48 @@ import {
   Star,
   Leaf,
   BadgeCheck,
+  Flame,
+  Clock,
+  Truck,
+  QrCode,
 } from 'lucide-react'
+
+const CARD_UI = {
+  en: {
+    addBasket: 'Add to Basket',
+    preBook: 'Pre-Book',
+    dropClosed: 'Booking Closed',
+    dropBadge: 'Harvest Drop',
+    booked: 'booked',
+    freeUnlocked: 'FREE Delivery Unlocked!',
+    moreForFree: 'kg more unlocks FREE delivery',
+    closesIn: 'Closes in',
+  },
+  gu: {
+    addBasket: 'બાસ્કેટમાં ઉમેરો',
+    preBook: 'પ્રિ-બુક કરો',
+    dropClosed: 'બુકિંગ બંધ',
+    dropBadge: 'હાર્વેસ્ટ ડ્રોપ',
+    booked: 'બુક થયું',
+    freeUnlocked: 'ફ્રી ડિલિવરી અનલોક!',
+    moreForFree: 'કિલો વધુ થતાં ફ્રી ડિલિવરી',
+    closesIn: 'બંધ થવામાં',
+  },
+  hi: {
+    addBasket: 'बास्केट में डालें',
+    preBook: 'प्री-बुक करें',
+    dropClosed: 'बुकिंग बंद',
+    dropBadge: 'हार्वेस्ट ड्रॉप',
+    booked: 'बुक हुआ',
+    freeUnlocked: 'मुफ़्त डिलीवरी अनलॉक!',
+    moreForFree: 'किग्रा और होने पर मुफ़्त डिलीवरी',
+    closesIn: 'बंद होने में',
+  },
+}
 
 export default function CropCard({ crop }) {
   const { lang, t, addToCart, reviews } = useApp()
+  const L = CARD_UI[lang] || CARD_UI.en
 
   const price = round2(crop.price_per_kg)
   const retail = round2(crop.retail_price_per_kg)
@@ -34,6 +73,9 @@ export default function CropCard({ crop }) {
     emoji: '🌱',
   }
   const outOfStock = Number(crop.stock_kg) <= 0
+  const drop = getDropProgress(crop)
+  const freshness = getFreshnessInfo(crop, lang)
+  const isDisabled = outOfStock || drop.isClosed
 
   const cropReviews = reviews.filter((r) => r.crop_id === crop.id)
   const avgRating =
@@ -51,7 +93,13 @@ export default function CropCard({ crop }) {
   )}`
 
   return (
-    <div className="bg-white rounded-3xl border border-[#E8E3DA] shadow-xs hover:shadow-md hover:border-[#D8D2C5] transition overflow-hidden flex flex-col">
+    <div
+      className={`bg-white rounded-3xl border shadow-xs hover:shadow-md transition overflow-hidden flex flex-col ${
+        drop.isDrop
+          ? 'border-[#D96B27]/45 hover:border-[#D96B27]'
+          : 'border-[#E8E3DA] hover:border-[#D8D2C5]'
+      }`}
+    >
       {/* Clickable Top Visual Banner */}
       <Link
         to={`/crop/${crop.id}`}
@@ -67,9 +115,27 @@ export default function CropCard({ crop }) {
           <span className="text-6xl select-none">{style.emoji}</span>
         )}
 
-        <span className="absolute top-3 left-3 bg-[#FAF8F5]/95 text-[#163020] text-[11px] font-bold px-2.5 py-1 rounded-full border border-[#E8E3DA] shadow-xs">
-          {t[crop.category] || crop.category}
-        </span>
+        {/* Top Left: Harvest Drop Live Badge OR Category Pill */}
+        {drop.isDrop ? (
+          <span
+            className={`absolute top-3 left-3 text-[11px] font-extrabold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-xs ${
+              drop.isClosed
+                ? 'bg-slate-800 text-white'
+                : 'bg-[#D96B27] text-white'
+            }`}
+          >
+            <Flame className="w-3 h-3" />
+            {drop.isClosed
+              ? L.dropClosed
+              : drop.timeLeftLabel
+              ? `${L.dropBadge} • ${drop.timeLeftLabel}`
+              : L.dropBadge}
+          </span>
+        ) : (
+          <span className="absolute top-3 left-3 bg-[#FAF8F5]/95 text-[#163020] text-[11px] font-bold px-2.5 py-1 rounded-full border border-[#E8E3DA] shadow-xs">
+            {t[crop.category] || crop.category}
+          </span>
+        )}
 
         {crop.distanceKm != null && (
           <span className="absolute top-3 right-3 bg-[#163020] text-[#FAF8F5] text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-xs">
@@ -78,12 +144,17 @@ export default function CropCard({ crop }) {
           </span>
         )}
 
-        {savingsPct > 0 && (
+        {savingsPct > 0 ? (
           <span className="absolute bottom-3 left-3 bg-[#D96B27] text-white text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-xs">
             <TrendingDown className="w-3 h-3" />
             {t.save} {savingsPct}%
           </span>
-        )}
+        ) : freshness ? (
+          <span className="absolute bottom-3 left-3 bg-[#FAF8F5]/95 text-[#163020] text-[10px] font-extrabold px-2.5 py-1 rounded-full border border-[#E8E3DA] flex items-center gap-1 shadow-xs">
+            <Clock className="w-3 h-3 text-[#D96B27]" />
+            {freshness.badge}
+          </span>
+        ) : null}
 
         {avgRating && (
           <span className="absolute bottom-3 right-3 bg-[#163020]/90 text-[#FAF8F5] text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1">
@@ -102,15 +173,24 @@ export default function CropCard({ crop }) {
           >
             {getLocalizedCropName(crop, lang)}
           </Link>
-          <a
-            href={whatsappShare}
-            target="_blank"
-            rel="noreferrer"
-            title="Share on WhatsApp"
-            className="p-2 rounded-xl text-[#526056] hover:text-[#163020] hover:bg-[#EFECE6] shrink-0 transition"
-          >
-            <Share2 className="w-4 h-4" />
-          </a>
+          <div className="flex items-center gap-0.5 shrink-0">
+            <Link
+              to={`/passport/${crop.id}`}
+              title="Digital Harvest Passport & QR"
+              className="p-2 rounded-xl text-[#163020] hover:bg-[#EFECE6] transition"
+            >
+              <QrCode className="w-4 h-4 text-[#D96B27]" />
+            </Link>
+            <a
+              href={whatsappShare}
+              target="_blank"
+              rel="noreferrer"
+              title="Share on WhatsApp"
+              className="p-2 rounded-xl text-[#526056] hover:text-[#163020] hover:bg-[#EFECE6] transition"
+            >
+              <Share2 className="w-4 h-4" />
+            </a>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px] font-bold">
@@ -126,7 +206,44 @@ export default function CropCard({ crop }) {
           )}
         </div>
 
-        {crop.description && (
+        {/* LIVE HARVEST DROP PROGRESS & COMMUNITY FREE-DELIVERY BAR */}
+        {drop.isDrop && (
+          <div className="mt-3 p-3 rounded-2xl bg-[#FAF8F5] border border-[#D96B27]/30 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-extrabold">
+              <span className="text-[#163020]">
+                {formatNum(drop.reservedKg)} / {formatNum(drop.targetKg)} kg{' '}
+                {L.booked}
+              </span>
+              <span className="text-[#D96B27]">{drop.fillPct}%</span>
+            </div>
+
+            <div className="h-2 w-full rounded-full bg-[#E8E3DA] overflow-hidden">
+              <div
+                style={{ width: `${drop.fillPct}%` }}
+                className="h-full bg-[#D96B27] rounded-full transition-all duration-300"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 text-[10px] font-extrabold">
+              <Truck
+                className={`w-3 h-3 shrink-0 ${
+                  drop.freeDeliveryUnlocked
+                    ? 'text-emerald-700'
+                    : 'text-[#526056]'
+                }`}
+              />
+              {drop.freeDeliveryUnlocked ? (
+                <span className="text-emerald-800">{L.freeUnlocked}</span>
+              ) : (
+                <span className="text-[#526056]">
+                  {formatNum(drop.kgToUnlockFree)} {L.moreForFree}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {crop.description && !drop.isDrop && (
           <p className="text-xs text-[#526056] mt-2.5 line-clamp-2 leading-relaxed">
             {crop.description}
           </p>
@@ -162,13 +279,13 @@ export default function CropCard({ crop }) {
             <span className="truncate">
               {t.stock}:{' '}
               <strong className="text-[#163020]">
-                {formatWeightSmart(crop.stock_kg)}
+                {formatWeightSmart(crop.stock_kg, lang)}
               </strong>
             </span>
           </div>
         </div>
 
-        {/* Price & Add to Cart */}
+        {/* Price & Add to Basket / Pre-Book */}
         <div className="mt-auto pt-4 mt-4 border-t border-[#E8E3DA] flex items-end justify-between gap-2">
           <div>
             <div className="text-[11px] font-semibold text-[#526056]">
@@ -192,16 +309,26 @@ export default function CropCard({ crop }) {
 
           <button
             type="button"
-            disabled={outOfStock}
+            disabled={isDisabled}
             onClick={() => addToCart(crop, Number(crop.min_order_kg || 1))}
             className={`min-h-11 px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
-              outOfStock
+              isDisabled
                 ? 'bg-[#EFECE6] text-[#526056] cursor-not-allowed'
                 : 'bg-[#D96B27] hover:bg-[#c25d1f] text-white shadow-xs'
             }`}
           >
-            <ShoppingCart className="w-3.5 h-3.5" />
-            {outOfStock ? t.outOfStock : 'Add to Basket'}
+            {drop.isDrop && !isDisabled ? (
+              <Flame className="w-3.5 h-3.5" />
+            ) : (
+              <ShoppingCart className="w-3.5 h-3.5" />
+            )}
+            {drop.isClosed
+              ? L.dropClosed
+              : outOfStock
+              ? t.outOfStock
+              : drop.isDrop
+              ? L.preBook
+              : L.addBasket}
           </button>
         </div>
       </div>

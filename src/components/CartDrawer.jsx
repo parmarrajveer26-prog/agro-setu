@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { useApp } from '../context/AppContext'
 import { getLocalizedCropName } from '../translations'
 import { detectGpsLocation, cleanPhone, isValidPhone } from '../utils/geo'
+import { getDropProgress } from '../utils/freshness'
 import {
   calculateCartBreakdown,
   formatNum,
@@ -23,6 +24,8 @@ import {
   LogIn,
   Navigation,
   Loader2,
+  Flame,
+  AlertTriangle,
 } from 'lucide-react'
 
 export default function CartDrawer() {
@@ -73,6 +76,7 @@ export default function CartDrawer() {
   const breakdown = calculateCartBreakdown(cart, fulfillmentType)
   const grandTotal =
     breakdown.subtotal + breakdown.platformFee + breakdown.deliveryFee
+  const closedDropItem = cart.find((i) => getDropProgress(i.crop).isClosed)
 
   const handleAutoFillAddress = async () => {
     setFormError('')
@@ -106,6 +110,13 @@ export default function CartDrawer() {
     if (!sessionUser) {
       notify('Sign in with Google in 1 tap to confirm your order.', 'error')
       setShowAuthModal(true)
+      return
+    }
+
+    if (closedDropItem) {
+      setFormError(
+        `Pre-booking for ${closedDropItem.crop.crop_name} Harvest Drop has closed. Remove it to continue.`
+      )
       return
     }
 
@@ -159,7 +170,7 @@ export default function CartDrawer() {
     const summaryText = cart
       .map(
         (i) =>
-          `${i.crop.crop_name} (${formatWeightSmart(i.qty)} @ ₹${formatNum(i.crop.price_per_kg)}/kg)`
+          `${i.crop.crop_name} (${formatWeightSmart(i.qty, lang)} @ ₹${formatNum(i.crop.price_per_kg)}/kg)`
       )
       .join(', ')
 
@@ -190,7 +201,8 @@ export default function CartDrawer() {
                 Your Farm Basket
               </h2>
               <p className="text-[11px] font-semibold text-[#526056]">
-                {cart.length} {cart.length === 1 ? 'harvest' : 'harvests'} selected
+                {cart.length} {cart.length === 1 ? 'harvest' : 'harvests'}{' '}
+                selected
               </p>
             </div>
           </div>
@@ -264,7 +276,8 @@ export default function CartDrawer() {
                 Your farm basket is empty
               </p>
               <p className="text-xs mt-1">
-                Add fresh harvests directly from nearby local farms.
+                Add fresh harvests or pre-book a Harvest Drop directly from
+                nearby farms.
               </p>
             </div>
           ) : (
@@ -289,20 +302,52 @@ export default function CartDrawer() {
                 </div>
               )}
 
+              {/* Community Free-Delivery Unlocked Banner */}
+              {breakdown.hasDropFreeDelivery &&
+                fulfillmentType !== 'Farm Pickup' && (
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-extrabold text-emerald-900 flex items-center gap-2">
+                    <Flame className="w-4 h-4 text-[#D96B27] shrink-0" />
+                    Community Harvest Drop goal reached — FREE delivery unlocked!
+                  </div>
+                )}
+
+              {/* Closed Drop Warning */}
+              {closedDropItem && (
+                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Pre-booking for{' '}
+                    <strong>{closedDropItem.crop.crop_name}</strong> has closed.
+                    Remove it from your basket to check out remaining items.
+                  </span>
+                </div>
+              )}
+
               {/* Cart Items */}
               <div className="space-y-3">
                 {cart.map(({ crop, qty, isBulk, bulkOfferId }) => {
                   const step = isBulk ? 20 : 1
+                  const drop = getDropProgress(crop)
                   return (
                     <div
                       key={crop.id}
-                      className="p-3.5 rounded-2xl border border-[#E8E3DA] bg-white flex items-center justify-between gap-3"
+                      className={`p-3.5 rounded-2xl border bg-white flex items-center justify-between gap-3 ${
+                        drop.isClosed
+                          ? 'border-rose-300 bg-rose-50/40'
+                          : 'border-[#E8E3DA]'
+                      }`}
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-bold text-sm text-[#163020] truncate">
                             {getLocalizedCropName(crop, lang)}
                           </span>
+                          {drop.isDrop && (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#D96B27]/15 text-[#D96B27] text-[10px] font-extrabold">
+                              <Flame className="w-2.5 h-2.5" />
+                              {drop.isClosed ? 'Closed' : 'Drop'}
+                            </span>
+                          )}
                           {bulkOfferId ? (
                             <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-extrabold">
                               Accepted Bid
@@ -315,11 +360,12 @@ export default function CartDrawer() {
                         </div>
                         <div className="text-xs text-[#526056] truncate">
                           {crop.farmer_name} • ₹{formatNum(crop.price_per_kg)}
-                          /kg (₹{formatNum(round2(Number(crop.price_per_kg) * 20))}
+                          /kg (₹
+                          {formatNum(round2(Number(crop.price_per_kg) * 20))}
                           /Man)
                         </div>
                         <div className="text-[11px] font-semibold text-[#526056]">
-                          {formatWeightSmart(qty)}
+                          {formatWeightSmart(qty, lang)}
                         </div>
                         <div className="text-xs font-extrabold text-[#D96B27] mt-0.5">
                           ₹{Math.round(round2(qty) * round2(crop.price_per_kg))}
@@ -425,7 +471,9 @@ export default function CartDrawer() {
                           : 'text-[#526056]'
                       }`}
                     >
-                      Free ≥ ₹500 (else ₹30)
+                      {breakdown.hasDropFreeDelivery
+                        ? 'FREE (Drop Unlocked!)'
+                        : 'Free ≥ ₹500 (else ₹30)'}
                     </div>
                   </button>
                 </div>
@@ -530,12 +578,15 @@ export default function CartDrawer() {
                 <span
                   className={
                     breakdown.deliveryFee === 0
-                      ? 'text-[#163020] font-bold'
+                      ? 'text-emerald-800 font-bold'
                       : ''
                   }
                 >
                   {breakdown.deliveryFee === 0
-                    ? 'FREE'
+                    ? breakdown.hasDropFreeDelivery &&
+                      fulfillmentType !== 'Farm Pickup'
+                      ? 'FREE (Drop Unlocked)'
+                      : 'FREE'
                     : `₹${breakdown.deliveryFee}`}
                 </span>
               </div>
@@ -548,7 +599,7 @@ export default function CartDrawer() {
             <button
               type="submit"
               form="cart-checkout-form"
-              disabled={placing}
+              disabled={placing || Boolean(closedDropItem)}
               className="w-full min-h-12 rounded-xl bg-[#D96B27] hover:bg-[#c25d1f] text-white font-bold text-sm shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {placing ? (
