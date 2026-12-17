@@ -24,6 +24,7 @@ import {
 } from '../utils/units'
 import PostPulseCard from '../components/PostPulseCard'
 import FollowFarmButton from '../components/FollowFarmButton'
+import FarmerDemandsTab from '../components/FarmerDemandsTab'
 import {
   Camera,
   Navigation,
@@ -56,6 +57,7 @@ import {
   QrCode,
   Flame,
   Clock,
+  ClipboardList,
 } from 'lucide-react'
 
 const ORDER_STEPS = [
@@ -93,6 +95,7 @@ const UI = {
     tabCrops: 'My Crops',
     tabOrders: 'Orders',
     tabBids: 'Bulk Bids',
+    tabDemands: 'Buyer Demands',
     profileSetupTitle: 'Step 1: Save Your Farm Details Once',
     profileSetupSub:
       'Fill this one time. Your Farm ID, phone, and GPS attach automatically to every crop.',
@@ -199,6 +202,7 @@ const UI = {
     tabCrops: 'મારા પાક',
     tabOrders: 'ઓર્ડર',
     tabBids: 'જથ્થાબંધ બોલી',
+    tabDemands: 'ખરીદદાર માંગ',
     profileSetupTitle: 'પગલું ૧: તમારા ખેતરની વિગત એકવાર સેવ કરો',
     profileSetupSub:
       'આ ફક્ત એક જ વાર ભરવાનું છે. તમારું ફાર્મ ID, મોબાઈલ અને GPS દરેક પાકમાં ઓટોમેટિક આવી જશે.',
@@ -307,6 +311,7 @@ const UI = {
     tabCrops: 'मेरी फसलें',
     tabOrders: 'ऑर्डर',
     tabBids: 'थोक बोली',
+    tabDemands: 'खरीदार मांग',
     profileSetupTitle: 'चरण 1: अपने फार्म की जानकारी एक बार सेव करें',
     profileSetupSub:
       'इसे सिर्फ़ एक बार भरना है। आपकी फार्म ID, मोबाइल और GPS हर फसल में अपने-आप जुड़ जाएंगे।',
@@ -1484,9 +1489,9 @@ export default function FarmerDashboard() {
         </form>
       )}
 
-      {/* 4 SIMPLE BIG NAVIGATION TABS */}
+      {/* 5 BIG NAVIGATION TABS */}
       {isFarmProfileReady && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
           {[
             { id: 'sell', label: L.tabSell, icon: Plus, count: null },
             {
@@ -1508,6 +1513,12 @@ export default function FarmerDashboard() {
               count: bulkOffers.length,
               highlight: pendingBidsCount > 0,
             },
+            {
+              id: 'demands',
+              label: L.tabDemands,
+              icon: ClipboardList,
+              count: null,
+            },
           ].map((tab) => {
             const active = activeTab === tab.id
             const Icon = tab.icon
@@ -1522,13 +1533,13 @@ export default function FarmerDashboard() {
                     : 'bg-white border-[#E8E3DA] text-[#163020] hover:border-[#163020]'
                 }`}
               >
-                <span className="flex items-center gap-2 font-extrabold text-xs sm:text-sm">
+                <span className="flex items-center gap-2 font-extrabold text-xs sm:text-sm min-w-0">
                   <Icon className="w-4 h-4 shrink-0 text-[#D96B27]" />
-                  {tab.label}
+                  <span className="truncate">{tab.label}</span>
                 </span>
                 {tab.count != null && (
                   <span
-                    className={`px-2 py-0.5 rounded-full text-xs font-extrabold ${
+                    className={`px-2 py-0.5 rounded-full text-xs font-extrabold shrink-0 ${
                       active
                         ? 'bg-white/20 text-white'
                         : tab.highlight
@@ -2799,6 +2810,11 @@ export default function FarmerDashboard() {
             })
           )}
         </section>
+      )}
+
+      {/* ==================== TAB 5: LIVE B2B BUYER DEMANDS ==================== */}
+      {isFarmProfileReady && activeTab === 'demands' && (
+        <FarmerDemandsTab crops={visibleCrops} />
       )}
     </div>
   )

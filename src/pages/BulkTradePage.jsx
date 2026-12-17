@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { useApp } from '../context/AppContext'
 import { getDistanceKm, getLocalizedCropName } from '../translations'
 import { cleanPhone, isValidPhone } from '../utils/geo'
+import ReverseDemandBoard from '../components/ReverseDemandBoard'
 import {
   UNIT_LIST,
   getUnitShortLabel,
@@ -55,7 +56,7 @@ export default function BulkTradePage() {
   } = useApp()
 
   const [selectedGrade, setSelectedGrade] = useState('All')
-  const [displayUnit, setDisplayUnit] = useState('man') // Default wholesale view: Man (20 kg)
+  const [displayUnit, setDisplayUnit] = useState('man')
 
   // Make Offer Modal State (3-Unit Aware)
   const [offerCrop, setOfferCrop] = useState(null)
@@ -160,8 +161,7 @@ export default function BulkTradePage() {
     setOfferError('')
   }
 
-  const modalQtyKg =
-    Number(offerQty) > 0 ? toKg(offerQty, offerUnit) : 0
+  const modalQtyKg = Number(offerQty) > 0 ? toKg(offerQty, offerUnit) : 0
   const modalPriceKg =
     Number(offerPrice) > 0 ? priceToPerKg(offerPrice, offerUnit) : 0
   const modalTotal = Math.round(modalQtyKg * modalPriceKg)
@@ -321,7 +321,6 @@ export default function BulkTradePage() {
             </p>
           </div>
 
-          {/* 3-Unit Display Toggle */}
           <div className="flex items-center gap-1 bg-white/15 p-1 rounded-xl self-start lg:self-auto">
             {UNIT_LIST.map((u) => (
               <button
@@ -344,7 +343,6 @@ export default function BulkTradePage() {
           </div>
         </div>
 
-        {/* Grade Filter Pills */}
         <div className="flex flex-wrap gap-2">
           {['All', 'Grade A', 'Grade B', 'Organic'].map((grade) => (
             <button
@@ -362,6 +360,9 @@ export default function BulkTradePage() {
           ))}
         </div>
       </section>
+
+      {/* B2B Reverse Demand Board (Businesses Post, Verified Farms Quote) */}
+      <ReverseDemandBoard />
 
       {/* Bulk Lots Grid */}
       {bulkLots.length === 0 ? (
@@ -731,7 +732,6 @@ export default function BulkTradePage() {
               </p>
             </div>
 
-            {/* Unit Switcher inside Bid Modal */}
             <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-[#E8E3DA]">
               {UNIT_LIST.map((u) => (
                 <button
@@ -829,7 +829,7 @@ export default function BulkTradePage() {
             </div>
 
             <input
-              placeholder="Shop / Business Name (optional)"
+              placeholder="Business / Restaurant / Shop Name (Optional)"
               value={buyerBusiness}
               onChange={(e) => setBuyerBusiness(e.target.value)}
               className="w-full min-h-11 px-3 rounded-xl bg-white border border-[#D8D2C5] text-xs"
@@ -837,28 +837,26 @@ export default function BulkTradePage() {
 
             <textarea
               rows={2}
-              placeholder="Pickup date, transport, or quality note (optional)"
+              placeholder="Optional note (packaging, pickup date, quality)..."
               value={buyerNote}
               onChange={(e) => setBuyerNote(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-white border border-[#D8D2C5] text-xs"
             />
 
-            <div className="flex gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setOfferCrop(null)}
-                className="flex-1 min-h-11 rounded-xl border border-[#D8D2C5] bg-white text-xs font-bold text-[#526056] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={sending}
-                className="flex-1 min-h-11 rounded-xl bg-[#1E3A5F] hover:bg-slate-900 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                {sending ? 'Sending...' : 'Send Live Offer'}
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={sending}
+              className="w-full min-h-12 rounded-xl bg-[#1E3A5F] hover:bg-slate-900 text-white font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              {sending ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Sending Offer...
+                </>
+              ) : (
+                `Send Offer • ₹${modalTotal}`
+              )}
+            </button>
           </form>
         </div>
       )}
