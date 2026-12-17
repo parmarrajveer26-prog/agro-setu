@@ -22,6 +22,8 @@ import {
   getWholesalePricePerKg,
   round2,
 } from '../utils/units'
+import PostPulseCard from '../components/PostPulseCard'
+import FollowFarmButton from '../components/FollowFarmButton'
 import {
   Camera,
   Navigation,
@@ -84,7 +86,6 @@ function getFutureDateStr(daysAhead = 2) {
   return dt.toISOString().split('T')[0]
 }
 
-// Self-contained localized labels so Farmer Studio translates cleanly in EN / GU / HI
 const UI = {
   en: {
     studioTag: 'Farmer Studio',
@@ -470,10 +471,9 @@ export default function FarmerDashboard() {
   const L = UI[lang] || UI.en
   const uMap = L.unitCards
 
-  const [activeTab, setActiveTab] = useState('sell') // 'sell' | 'crops' | 'orders' | 'bids'
+  const [activeTab, setActiveTab] = useState('sell')
   const [upgradingRole, setUpgradingRole] = useState(false)
 
-  // Permanent Farm Profile State
   const [editingProfile, setEditingProfile] = useState(false)
   const [savingProfile, setSavingProfile] = useState(false)
   const [detectingGps, setDetectingGps] = useState(false)
@@ -490,7 +490,6 @@ export default function FarmerDashboard() {
     farm_lon: '',
   })
 
-  // Clean Guided Harvest Form State (Instant or Harvest Drop)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [cropError, setCropError] = useState('')
@@ -499,7 +498,6 @@ export default function FarmerDashboard() {
   const [deletingCropId, setDeletingCropId] = useState(null)
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
 
-  // Inline Stock & Price Editor State
   const [editingCropId, setEditingCropId] = useState(null)
   const [savingEdit, setSavingEdit] = useState(false)
   const [editError, setEditError] = useState('')
@@ -512,7 +510,6 @@ export default function FarmerDashboard() {
     minOrderUnit: 'kg',
   })
 
-  // Live Bulk Offers State
   const [bulkOffers, setBulkOffers] = useState([])
   const [loadingOffers, setLoadingOffers] = useState(false)
   const [counteringId, setCounteringId] = useState(null)
@@ -652,7 +649,6 @@ export default function FarmerDashboard() {
     )
   }
 
-  // Toggle between Ready Now and Harvest Drop cleanly
   const handleSaleModeChange = (mode) => {
     setForm((prev) => ({
       ...prev,
@@ -669,7 +665,6 @@ export default function FarmerDashboard() {
     setCropError('')
   }
 
-  // Pick a crop from 120+ Catalog -> auto-fills EN, GU, HI, Category & best unit
   const handleSelectCatalogCrop = (item) => {
     const nextUnit = item.defaultUnit || 'kg'
     setForm((prev) => {
@@ -699,7 +694,6 @@ export default function FarmerDashboard() {
     setCropError('')
   }
 
-  // Convert Price & Stock smoothly when switching unit (Min Order stays independent!)
   const handleFormUnitChange = (nextUnit) => {
     const oldUnit = form.unit
     if (oldUnit === nextUnit) return
@@ -742,7 +736,6 @@ export default function FarmerDashboard() {
     }))
   }
 
-  // Live conversion numbers
   const isDropMode = form.listing_type === 'harvest_drop'
   const unitShort = uMap[form.unit]?.short || 'kg'
   const previewPriceKg =
@@ -776,7 +769,6 @@ export default function FarmerDashboard() {
         )
       : Math.max(1, round2(form.batch_free_delivery_kg || 50))
 
-  // GPS + Profile Save
   const handleAutoDetectFarmGps = async () => {
     setProfileError('')
     setDetectingGps(true)
@@ -884,6 +876,7 @@ export default function FarmerDashboard() {
 
   const handlePhotoSelect = async (e) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
     try {
       setUploadingPhoto(true)
@@ -1045,7 +1038,6 @@ export default function FarmerDashboard() {
     setActiveTab('crops')
   }
 
-  // Inline Edit Helpers
   const startEditCrop = (crop) => {
     const unit = crop.preferred_unit || 'kg'
     setEditingCropId(crop.id)
@@ -1131,7 +1123,6 @@ export default function FarmerDashboard() {
       min_order_kg: minKg,
     }
 
-    // Keep drop_target_kg logically >= stock_kg if farmer expands a Harvest Drop lot
     if (crop.listing_type === 'harvest_drop') {
       updatePayload.drop_target_kg = Math.max(
         round2(crop.drop_target_kg || 0),
@@ -1264,7 +1255,7 @@ export default function FarmerDashboard() {
 
   return (
     <div className="space-y-5 pb-24 md:pb-8">
-      {/* Compact Verified Farm Header */}
+      {/* Compact Verified Farm Header + Live Follower Count */}
       <section className="bg-[#163020] text-[#FAF8F5] rounded-3xl p-5 sm:p-7 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -1277,6 +1268,12 @@ export default function FarmerDashboard() {
                 ID: {profile.farm_code}
               </span>
             )}
+            <FollowFarmButton
+              farmerId={sessionUser?.id}
+              farmCode={profile?.farm_code}
+              compact
+              darkSurface
+            />
           </div>
           <h1 className="font-editorial text-2xl sm:text-3xl font-extrabold">
             {profile?.farm_name || L.studioTag}
@@ -1318,6 +1315,11 @@ export default function FarmerDashboard() {
           </div>
         )}
       </section>
+
+      {/* 10-Second Live Field Pulse & Fair Day Stall Check-In */}
+      {isFarmProfileReady && !editingProfile && (
+        <PostPulseCard crops={visibleCrops} />
+      )}
 
       {/* 1-TIME FARM PROFILE SETUP */}
       {(!isFarmProfileReady || editingProfile) && (
@@ -1553,14 +1555,12 @@ export default function FarmerDashboard() {
             </div>
           )}
 
-          {/* CARD 1: CROP, PHOTO & SALE MODE */}
           <div className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-4">
             <h2 className="font-editorial text-xl font-extrabold text-[#163020]">
               {L.step1Title}
             </h2>
 
             <div className="grid md:grid-cols-3 gap-4 items-start">
-              {/* Search / Select Crop */}
               <div className="md:col-span-2 relative">
                 <label className="block text-xs font-bold text-[#526056] mb-1.5">
                   {L.searchCrop} *
@@ -1655,7 +1655,6 @@ export default function FarmerDashboard() {
                 )}
               </div>
 
-              {/* Category */}
               <div>
                 <label className="block text-xs font-bold text-[#526056] mb-1.5">
                   {L.category} *
@@ -1676,7 +1675,6 @@ export default function FarmerDashboard() {
               </div>
             </div>
 
-            {/* Compact Photo Strip */}
             <div className="p-3.5 rounded-2xl bg-[#FAF8F5] border border-dashed border-[#D8D2C5] flex flex-wrap items-center gap-3.5">
               <div className="w-16 h-16 rounded-xl bg-white border border-[#E8E3DA] overflow-hidden flex items-center justify-center shrink-0">
                 {form.image_url ? (
@@ -1721,7 +1719,6 @@ export default function FarmerDashboard() {
               </div>
             </div>
 
-            {/* SIMPLE 2-OPTION SALE MODE: READY NOW vs HARVEST DROP */}
             <div className="pt-2 border-t border-[#E8E3DA] space-y-2.5">
               <div className="text-xs font-extrabold text-[#163020]">
                 {L.saleModeTitle}
@@ -1782,7 +1779,6 @@ export default function FarmerDashboard() {
                 </button>
               </div>
 
-              {/* Clean 3-Field Harvest Drop Schedule Panel (Only when Harvest Drop is ON) */}
               {isDropMode && (
                 <div className="p-4 rounded-2xl bg-orange-50/70 border border-[#D96B27]/35 grid sm:grid-cols-3 gap-3.5">
                   <div>
@@ -1864,7 +1860,6 @@ export default function FarmerDashboard() {
             </div>
           </div>
 
-          {/* CARD 2: UNIT, YOUR RATE & TOTAL STOCK */}
           <div className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 shadow-xs space-y-5">
             <div>
               <h2 className="font-editorial text-xl font-extrabold text-[#163020]">
@@ -1873,7 +1868,6 @@ export default function FarmerDashboard() {
               <p className="text-xs text-[#526056] mt-0.5">{L.unitHint}</p>
             </div>
 
-            {/* 3 Clear Visual Unit Cards */}
             <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
               {UNIT_LIST.map((u) => {
                 const info = uMap[u.id]
@@ -1904,9 +1898,7 @@ export default function FarmerDashboard() {
               })}
             </div>
 
-            {/* 3 Clear Number Inputs */}
             <div className="grid sm:grid-cols-3 gap-4">
-              {/* Your Farm Price */}
               <div>
                 <label className="block text-xs font-extrabold text-[#163020] mb-1.5">
                   {L.yourPrice} (₹ / {unitShort}) *
@@ -1938,7 +1930,6 @@ export default function FarmerDashboard() {
                 )}
               </div>
 
-              {/* Total Harvest Stock */}
               <div>
                 <label className="block text-xs font-extrabold text-[#163020] mb-1.5">
                   {L.totalStock} ({unitShort}) *
@@ -1968,7 +1959,6 @@ export default function FarmerDashboard() {
                 )}
               </div>
 
-              {/* Optional Market Price + 1-Tap Helper Chips */}
               <div>
                 <div className="flex items-center justify-between gap-1 mb-1.5">
                   <label className="text-xs font-bold text-[#526056]">
@@ -2027,7 +2017,6 @@ export default function FarmerDashboard() {
               </div>
             </div>
 
-            {/* PLAIN-LANGUAGE CONFIRMATION SUMMARY BOX */}
             {previewPriceKg > 0 && previewStockKg > 0 && !retailLowerWarning && (
               <div className="p-4 rounded-2xl bg-[#FAF8F5] border-2 border-[#163020]/15 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2066,7 +2055,6 @@ export default function FarmerDashboard() {
             )}
           </div>
 
-          {/* COLLAPSIBLE OPTIONAL SETTINGS */}
           <div className="bg-white rounded-3xl border border-[#E8E3DA] overflow-hidden shadow-xs">
             <button
               type="button"
@@ -2238,7 +2226,6 @@ export default function FarmerDashboard() {
             )}
           </div>
 
-          {/* BIG CLEAR PUBLISH BUTTON */}
           <button
             type="submit"
             disabled={submitting || uploadingPhoto || retailLowerWarning}

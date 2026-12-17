@@ -8,12 +8,15 @@ import {
   useNavigate,
 } from 'react-router-dom'
 import { AppProvider, useApp } from './context/AppContext'
+import { useRealtimeSync } from './hooks/useRealtimeSync'
 import Navbar from './components/Navbar'
 import AuthModal from './components/AuthModal'
 import OnboardingModal from './components/OnboardingModal'
 import CartDrawer from './components/CartDrawer'
 import CropCard from './components/CropCard'
 import FairShareBar from './components/FairShareBar'
+import FieldPulseStrip from './components/FieldPulseStrip'
+import FollowFarmButton from './components/FollowFarmButton'
 import MarketPage from './pages/MarketPage'
 import BulkTradePage from './pages/BulkTradePage'
 import FarmerDashboard from './pages/FarmerDashboard'
@@ -71,7 +74,7 @@ import {
   Flame,
 } from 'lucide-react'
 
-// ---------------- HOME FRESH PAGE (EARTH & PAPER + LIVE HARVEST DROPS) ----------------
+// ---------------- HOME FRESH PAGE (LIVE PULSE + FAIR DAYS + HARVEST DROPS) ----------------
 function HomePage() {
   const { t, lang, crops, userLoc, dataLoading } = useApp()
   const [selectedCategory, setSelectedCategory] = useState('All')
@@ -158,7 +161,10 @@ function HomePage() {
         </div>
       </section>
 
-      {/* LIVE HARVEST DROPS SPOTLIGHT (Appears automatically when farmers schedule drops) */}
+      {/* LIVE 24h MORNING FIELD PULSE & FAIR DAY MARKET FEED */}
+      <FieldPulseStrip />
+
+      {/* LIVE HARVEST DROPS SPOTLIGHT */}
       {liveDrops.length > 0 && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-2">
@@ -202,7 +208,7 @@ function HomePage() {
         </section>
       )}
 
-      {/* Nearby Harvests Feed with All 10 Global Category Pills */}
+      {/* Nearby Harvests Feed */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -219,7 +225,6 @@ function HomePage() {
           </Link>
         </div>
 
-        {/* All 10 Global Category Pills */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           {CROP_CATEGORIES.map((cat) => (
             <button
@@ -284,7 +289,7 @@ function HomePage() {
   )
 }
 
-// ---------------- SHAREABLE 3-UNIT CROP DETAIL + DROP TRACKER + FAIR-SHARE (/crop/:id) ----------------
+// ---------------- SHAREABLE 3-UNIT CROP DETAIL + DROP TRACKER + FOLLOW FARM (/crop/:id) ----------------
 function CropDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -354,7 +359,6 @@ function CropDetailPage() {
   const shownRetailRate = priceFromPerKg(retailPriceKg, unit)
   const lineTotal = Math.round(qtyKg * effectivePriceKg)
 
-  // Live Harvest Drop preview including buyer's currently selected weight
   const reservedAfterOrder = round2(drop.reservedKg + Math.max(0, qtyKg))
   const previewAddPct =
     drop.targetKg > 0
@@ -467,7 +471,6 @@ function CropDetailPage() {
             </h1>
             <p className="text-sm text-[#526056] mt-2">{crop.description}</p>
 
-            {/* LIVE HARVEST DROP TRACKER PANEL */}
             {drop.isDrop && (
               <div className="mt-4 p-4 rounded-2xl bg-orange-50/75 border border-[#D96B27]/40 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -560,12 +563,10 @@ function CropDetailPage() {
               </div>
             </div>
 
-            <Link
-              to={farmUrl}
-              className="mt-4 p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA] flex items-center justify-between hover:border-[#163020]"
-            >
-              <div>
-                <div className="text-xs text-[#D96B27] font-bold flex items-center gap-1.5">
+            {/* Farm Card + Live Follow Farm Button */}
+            <div className="mt-4 p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E8E3DA] flex flex-wrap items-center justify-between gap-2.5">
+              <Link to={farmUrl} className="min-w-0 flex-1 group">
+                <div className="text-xs text-[#D96B27] font-bold flex items-center gap-1.5 flex-wrap">
                   <Store className="w-3.5 h-3.5" />
                   Direct From Verified Farm
                   {crop.farm_code && (
@@ -574,20 +575,22 @@ function CropDetailPage() {
                     </span>
                   )}
                 </div>
-                <div className="font-extrabold text-[#163020] text-sm mt-0.5">
+                <div className="font-extrabold text-[#163020] text-sm mt-0.5 group-hover:underline truncate">
                   {crop.farmer_name} — {crop.village}, {crop.taluka}
                 </div>
                 <div className="text-[10px] font-bold text-[#526056] mt-0.5">
                   Batch: {batchCode}
                 </div>
-              </div>
-              <span className="text-xs font-bold text-[#163020] shrink-0">
-                Visit Farm →
-              </span>
-            </Link>
+              </Link>
+
+              <FollowFarmButton
+                farmerId={crop.farmer_id}
+                farmCode={crop.farm_code}
+                compact
+              />
+            </div>
           </div>
 
-          {/* 3-Unit Interactive Pricing & Basket Selector */}
           <div className="pt-4 border-t border-[#E8E3DA] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-baseline gap-2">
@@ -623,7 +626,6 @@ function CropDetailPage() {
               </span>
             </div>
 
-            {/* Unit Switcher */}
             <div className="flex items-center gap-1 bg-[#EFECE6] p-1 rounded-xl border border-[#E8E3DA]">
               {UNIT_LIST.map((u) => (
                 <button
@@ -684,7 +686,6 @@ function CropDetailPage() {
         </div>
       </div>
 
-      {/* Live Fair-Share Money Transparency Bar (updates with chosen quantity!) */}
       <FairShareBar
         farmerName={crop.farmer_name}
         unitPricePerKg={effectivePriceKg}
@@ -729,7 +730,7 @@ function CropDetailPage() {
   )
 }
 
-// ---------------- PROFESSIONAL FARM STOREFRONT (/farm/:farmRef) ----------------
+// ---------------- PROFESSIONAL FARM STOREFRONT + FOLLOW FARM (/farm/:farmRef) ----------------
 function FarmStorefrontPage() {
   const { farmRef } = useParams()
   const decodedRef = decodeURIComponent(farmRef || '').trim()
@@ -776,6 +777,7 @@ function FarmStorefrontPage() {
   }, [crops, farmProfile, decodedRef, userLoc])
 
   const firstCrop = farmCrops[0]
+  const farmOwnerId = farmProfile?.id || firstCrop?.farmer_id || null
   const displayName =
     farmProfile?.farm_name || firstCrop?.farmer_name || decodedRef
   const farmCode = farmProfile?.farm_code || firstCrop?.farm_code || null
@@ -840,6 +842,11 @@ function FarmStorefrontPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <FollowFarmButton
+            farmerId={farmOwnerId}
+            farmCode={farmCode}
+            darkSurface
+          />
           {phone && (
             <a
               href={`https://wa.me/91${cleanPhone(phone)}?text=${encodeURIComponent(
@@ -881,7 +888,7 @@ function FarmStorefrontPage() {
   )
 }
 
-// ---------------- ADMIN MODERATION CONSOLE (TABS + UNAPPROVE + QR + DROP BADGE) ----------------
+// ---------------- ADMIN MODERATION CONSOLE ----------------
 function AdminPage() {
   const {
     isAdmin,
@@ -1004,7 +1011,6 @@ function AdminPage() {
         </div>
       </div>
 
-      {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: t.pendingApprovals, value: pendingCrops.length },
@@ -1026,7 +1032,6 @@ function AdminPage() {
         ))}
       </div>
 
-      {/* Tabbed Crop Moderation Queue */}
       <div className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -1218,7 +1223,6 @@ function AdminPage() {
         )}
       </div>
 
-      {/* Audit Trail */}
       <div className="bg-white rounded-3xl border border-[#E8E3DA] p-5 sm:p-6">
         <h2 className="font-bold text-[#163020] mb-3">
           {t.qualityLogsTitle} ({qualityLogs.length})
@@ -1238,9 +1242,12 @@ function AdminPage() {
   )
 }
 
-// ---------------- APP SHELL ----------------
+// ---------------- APP SHELL (GLOBAL REALTIME WEBSOCKET SYNC) ----------------
 function AppShell() {
-  const { toast } = useApp()
+  const { toast, fetchAllData } = useApp()
+
+  // Broadcast live DB updates (crops, orders, bulk_offers) across every open screen
+  useRealtimeSync(fetchAllData)
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#163020] flex flex-col">
